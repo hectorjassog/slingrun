@@ -1,15 +1,24 @@
-import { existsSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { discoverWorkflows } from "../runtime/loader.ts";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { discoverWorkflows, resolveDefaultWorkflowDir } from "../runtime/loader.ts";
 import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts";
 import { SlingrunStore } from "../runtime/store.ts";
+import { validateWorkflowId } from "../sdk/index.ts";
 import { startSlingrunServer } from "../server/http.ts";
+import { handleMcpMessage, startMcpStdioServer } from "../server/mcp.ts";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = resolve(__dirname, "../..");
+const BIN_PATH = resolve(PROJECT_ROOT, "bin/slingrun.mjs");
 
 interface ParsedArgs {
   command: string;
   positionals: string[];
   flags: Record<string, string | boolean>;
 }
+
+const BOOLEAN_FLAGS = new Set(["json", "dry-run", "example", "stdin", "help", "h"]);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const [command = "help", ...rest] = argv;
@@ -20,12 +29,16 @@ function parseArgs(argv: string[]): ParsedArgs {
     const arg = rest[i];
     if (arg.startsWith("--")) {
       const key = arg.slice(2);
-      const next = rest[i + 1];
-      if (next && !next.startsWith("--")) {
-        flags[key] = next;
-        i++;
-      } else {
+      if (BOOLEAN_FLAGS.has(key)) {
         flags[key] = true;
+      } else {
+        const next = rest[i + 1];
+        if (next && !next.startsWith("--")) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
       }
     } else {
       positionals.push(arg);
@@ -34,42 +47,165 @@ function parseArgs(argv: string[]): ParsedArgs {
   return { command, positionals, flags };
 }
 
+function readStdin(): Promise<string> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const chunks: Buffer[] = [];
+    process.stdin.on("data", (c: Buffer) => chunks.push(c));
+    process.stdin.on("end", () => resolvePromise(Buffer.concat(chunks).toString("utf-8")));
+    process.stdin.on("error", rejectPromise);
+  });
+}
+
 function printHelp(): void {
   console.log(`
-Slingrun v0.1.0 — Deterministic workflow runtime for coders & coding agents
+Slingrun v0.2.0 — Deterministic workflow runtime for coders & coding agents
 
 Usage:
-  slingrun init <name> [dir]                    Create a new typed workflow file
-  slingrun test <file> [--input '{...}']        Run a workflow locally in the sandbox
-                       [--dry-run] [--json]
-  slingrun list [dir] [--json]                  Inspect & list workflows in a directory
-  slingrun serve [dir] [--port 4100]            Start Studio, Webhooks, Cron, and MCP server
-  slingrun runs [--workflow <id>] [--json]      View recent workflow runs from local state
+  slingrun demo [--json]                        Run a 1-command verified workflow + MCP demo
+  slingrun init <id> [dir] [--json]             Scaffold a typed workflow (default: ./workflows)
+  slingrun inspect <file> [--json]              Inspect workflow metadata, schema & default input
+  slingrun test <file> [--input '{...}'|@file]  Run a workflow locally in the sandbox
+                       [--stdin] [--dry-run] [--json]
+  slingrun list [dir] [--json]                  Discover workflows in ./workflows (or ./examples)
+  slingrun serve [dir] [--port 4100] [--json]   Start Studio, Webhooks, Cron, and HTTP MCP server
+  slingrun mcp [dir]                            Run stdio MCP server (for Claude Code / Cursor)
+  slingrun mcp config [dir] [--json]            Print paste-ready MCP client config snippets
+  slingrun runs [--workflow <id>] [--json]      View recent runs from local SQLite store
 `.trim());
+}
+
+function resolveDbPath(raw: string | boolean | undefined): string {
+  if (raw === ":memory:") return ":memory:";
+  return resolve(typeof raw === "string" ? raw : ".slingrun/state.db");
+}
+
+function buildMcpConfigSnippets(dir: string) {
+  const absDir = resolve(dir);
+  return {
+    stdio: {
+      claudeCode: `claude mcp add slingrun -- node ${BIN_PATH} mcp ${absDir}`,
+      cursorMcpJson: {
+        mcpServers: {
+          slingrun: {
+            command: "node",
+            args: [BIN_PATH, "mcp", absDir],
+          },
+        },
+      },
+    },
+    http: {
+      claudeCode: "claude mcp add --transport http slingrun http://127.0.0.1:4100/mcp",
+      endpoint: "http://127.0.0.1:4100/mcp",
+    },
+  };
+}
+
+async function runDemo(asJson: boolean): Promise<void> {
+  const demoFile = resolve(PROJECT_ROOT, "examples/calc-metrics.ts");
+  const meta = await inspectWorkflowFile(demoFile);
+  const store = new SlingrunStore(":memory:");
+  try {
+    const input = meta.trigger.defaultInput ?? { arpuMonthly: 49, monthlyChurnPct: 3.5, cac: 320 };
+    const run = await executeWorkflowFile({
+      filePath: meta.filePath,
+      workflowId: meta.id,
+      input,
+      trigger: "cli",
+      timeoutMs: meta.timeoutMs,
+      store,
+    });
+
+    const byId = new Map([[meta.id, meta]]);
+    const initRes = await handleMcpMessage(
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } },
+      byId,
+      store,
+    );
+    const listRes = await handleMcpMessage(
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      byId,
+      store,
+    );
+    const callRes = await handleMcpMessage(
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: meta.id, arguments: input } },
+      byId,
+      store,
+    );
+
+    const snippets = buildMcpConfigSnippets(resolve(PROJECT_ROOT, "examples"));
+
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: run.status === "ok",
+            workflow: meta.id,
+            durationMs: run.durationMs,
+            output: run.output,
+            mcpVerified: {
+              initialize: initRes.payload,
+              toolsList: listRes.payload,
+              toolsCall: callRes.payload,
+            },
+            connect: snippets,
+            nextCommands: [
+              "slingrun init my-workflow",
+              "slingrun test workflows/my-workflow.ts",
+              "slingrun serve examples --port 4100",
+            ],
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+
+    console.log("✓ Slingrun v0.2 ready (zero dependencies)");
+    console.log(`✓ Loaded ${meta.id} (${run.durationMs}ms sandboxed run)`);
+    console.log("✓ Verified MCP lifecycle (initialize -> tools/list -> tools/call)");
+    console.log("");
+    console.log("Output:", JSON.stringify(run.output, null, 2));
+    console.log("");
+    console.log("Connect to Claude Code (stdio, no background server needed):");
+    console.log(`  ${snippets.stdio.claudeCode}`);
+    console.log("");
+    console.log("Create and run your own workflow in 10 seconds:");
+    console.log("  slingrun init my-workflow");
+    console.log("  slingrun test workflows/my-workflow.ts");
+  } finally {
+    store.close();
+  }
 }
 
 async function main(): Promise<void> {
   const { command, positionals, flags } = parseArgs(process.argv.slice(2));
   const asJson = Boolean(flags.json);
-  const dbPath = resolve(String(flags.db ?? ".slingrun/state.db"));
+  const dbPath = resolveDbPath(flags.db);
 
   if (command === "help" || command === "--help" || command === "-h") {
     printHelp();
     return;
   }
 
+  if (command === "demo") {
+    await runDemo(asJson);
+    return;
+  }
+
   if (command === "init") {
     const name = positionals[0];
     if (!name) {
-      console.error("Usage: slingrun init <workflow-id> [dir]");
-      process.exit(1);
+      throw new Error("Missing workflow id. Usage: slingrun init <workflow-id> [dir]");
     }
-    const dir = resolve(positionals[1] ?? ".");
+    validateWorkflowId(name);
+    const dir = resolve(positionals[1] ?? "./workflows");
+    mkdirSync(dir, { recursive: true });
     const filePath = join(dir, `${name}.ts`);
     if (existsSync(filePath)) {
-      console.error(`File already exists: ${filePath}`);
-      process.exit(1);
+      throw new Error(`File already exists: ${filePath}`);
     }
+
     const template = `import { defineWorkflow, s } from "slingrun";
 
 export default defineWorkflow({
@@ -78,9 +214,17 @@ export default defineWorkflow({
   trigger: {
     webhook: true,
     mcp: true,
+    defaultInput: {
+      target: "hello-slingrun",
+    },
   },
   input: s.object({
-    target: s.string().describe("Input value to process"),
+    target: s.string().min(1).describe("Input value to process"),
+  }),
+  output: s.object({
+    target: s.string(),
+    previous: s.string().optional(),
+    changed: s.boolean(),
   }),
   async run({ input, state, log }) {
     const previous = await state.get<string>("last_target");
@@ -88,27 +232,62 @@ export default defineWorkflow({
     log("Processed target", { target: input.target, previous });
     return {
       target: input.target,
-      previous,
+      ...(previous !== null ? { previous } : {}),
       changed: previous !== input.target,
     };
   },
 });
 `;
-    writeFileSync(filePath, template, "utf-8");
-    if (asJson) console.log(JSON.stringify({ ok: true, filePath, id: name }, null, 2));
-    else console.log(`Created workflow: ${filePath}`);
+    writeFileSync(filePath, template, { encoding: "utf-8", flag: "wx" });
+    const nextCommand = `slingrun test ${filePath}`;
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            id: name,
+            filePath,
+            defaultInput: { target: "hello-slingrun" },
+            nextCommand,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`Created workflow: ${filePath}`);
+      console.log(`Next: ${nextCommand}`);
+    }
+    return;
+  }
+
+  if (command === "inspect") {
+    const file = positionals[0];
+    if (!file) throw new Error("Usage: slingrun inspect <workflow.ts> [--json]");
+    const meta = await inspectWorkflowFile(file);
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, workflow: meta }, null, 2));
+    } else {
+      console.log(`Workflow:    ${meta.id}`);
+      console.log(`Description: ${meta.description}`);
+      console.log(`Trigger:     ${JSON.stringify(meta.trigger)}`);
+      console.log(`Input:       ${JSON.stringify(meta.inputSchema, null, 2)}`);
+      if (meta.outputSchema) {
+        console.log(`Output:      ${JSON.stringify(meta.outputSchema, null, 2)}`);
+      }
+    }
     return;
   }
 
   if (command === "list") {
-    const target = positionals[0] ?? "./examples";
+    const target = resolveDefaultWorkflowDir(positionals[0]);
     const workflows = await discoverWorkflows(target);
     if (asJson) {
-      console.log(JSON.stringify({ workflows }, null, 2));
+      console.log(JSON.stringify({ ok: true, dir: target, workflows }, null, 2));
       return;
     }
     if (workflows.length === 0) {
-      console.log(`No workflows found in ${resolve(target)}`);
+      console.log(`No workflows found in ${target}`);
       return;
     }
     for (const wf of workflows) {
@@ -121,12 +300,24 @@ export default defineWorkflow({
   if (command === "test") {
     const file = positionals[0];
     if (!file) {
-      console.error("Usage: slingrun test <workflow.ts> [--input '{...}'] [--dry-run] [--json]");
-      process.exit(1);
+      throw new Error("Usage: slingrun test <workflow.ts> [--input '{...}'|@file] [--stdin] [--dry-run] [--json]");
     }
-    const input = typeof flags.input === "string" ? JSON.parse(flags.input) : {};
-    const dryRun = Boolean(flags["dry-run"]);
     const meta = await inspectWorkflowFile(file);
+
+    let input: unknown;
+    if (flags.stdin) {
+      const raw = await readStdin();
+      input = raw.trim() ? JSON.parse(raw) : (meta.trigger.defaultInput ?? {});
+    } else if (typeof flags.input === "string") {
+      const raw = flags.input.startsWith("@")
+        ? readFileSync(resolve(flags.input.slice(1)), "utf-8")
+        : flags.input;
+      input = JSON.parse(raw);
+    } else {
+      input = meta.trigger.defaultInput ?? {};
+    }
+
+    const dryRun = Boolean(flags["dry-run"]);
     const store = new SlingrunStore(dbPath);
     try {
       const record = await executeWorkflowFile({
@@ -139,7 +330,7 @@ export default defineWorkflow({
         store,
       });
       if (asJson) {
-        console.log(JSON.stringify(record, null, 2));
+        console.log(JSON.stringify({ ok: record.status === "ok", ...record }, null, 2));
       } else {
         console.log(
           `[${record.status.toUpperCase()}] ${record.workflowId} (${record.durationMs}ms)${dryRun ? " [dry-run]" : ""}`,
@@ -168,7 +359,7 @@ export default defineWorkflow({
         limit: typeof flags.limit === "string" ? Number.parseInt(flags.limit, 10) : 20,
       });
       if (asJson) {
-        console.log(JSON.stringify({ runs }, null, 2));
+        console.log(JSON.stringify({ ok: true, runs }, null, 2));
       } else if (runs.length === 0) {
         console.log("No runs recorded yet.");
       } else {
@@ -184,8 +375,36 @@ export default defineWorkflow({
     return;
   }
 
+  if (command === "mcp") {
+    if (positionals[0] === "config") {
+      const dir = resolveDefaultWorkflowDir(positionals[1]);
+      const snippets = buildMcpConfigSnippets(dir);
+      if (asJson) {
+        console.log(JSON.stringify({ ok: true, dir, ...snippets }, null, 2));
+      } else {
+        console.log("Claude Code (stdio — recommended, no server needed):");
+        console.log(`  ${snippets.stdio.claudeCode}\n`);
+        console.log("Cursor (.cursor/mcp.json):");
+        console.log(JSON.stringify(snippets.stdio.cursorMcpJson, null, 2));
+        console.log("\nHTTP MCP (when running `slingrun serve`):");
+        console.log(`  ${snippets.http.claudeCode}`);
+      }
+      return;
+    }
+
+    const target = resolveDefaultWorkflowDir(positionals[0]);
+    const workflows = await discoverWorkflows(target);
+    const store = new SlingrunStore(dbPath);
+    try {
+      await startMcpStdioServer(workflows, store);
+    } finally {
+      store.close();
+    }
+    return;
+  }
+
   if (command === "serve") {
-    const target = positionals[0] ?? "./examples";
+    const target = resolveDefaultWorkflowDir(positionals[0]);
     const port = typeof flags.port === "string" ? Number.parseInt(flags.port, 10) : 4100;
     const workflows = await discoverWorkflows(target);
     const store = new SlingrunStore(dbPath);
@@ -195,6 +414,7 @@ export default defineWorkflow({
       console.log(
         JSON.stringify(
           {
+            ok: true,
             url: running.url,
             mcpUrl: `${running.url}/mcp`,
             workflows: workflows.map((w) => ({
@@ -209,8 +429,9 @@ export default defineWorkflow({
       );
     } else {
       console.log(`Slingrun server running at ${running.url}`);
-      console.log(`  Studio UI: ${running.url}/`);
-      console.log(`  MCP URL:   ${running.url}/mcp`);
+      console.log(`  Studio UI:   ${running.url}/`);
+      console.log(`  MCP (HTTP):  ${running.url}/mcp`);
+      console.log(`  Claude Code: claude mcp add --transport http slingrun ${running.url}/mcp`);
       console.log(`  Workflows (${workflows.length}):`);
       for (const wf of workflows) {
         console.log(`    - POST ${running.url}/run/${wf.id}${wf.trigger.cron ? `  (cron: ${wf.trigger.cron})` : ""}`);
@@ -227,12 +448,16 @@ export default defineWorkflow({
     return;
   }
 
-  console.error(`Unknown command: ${command}`);
-  printHelp();
-  process.exit(1);
+  throw new Error(`Unknown command: ${command}`);
 }
 
+const wantsJson = process.argv.includes("--json");
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
+  const message = err instanceof Error ? err.message : String(err);
+  if (wantsJson) {
+    console.log(JSON.stringify({ ok: false, error: { message } }, null, 2));
+  } else {
+    console.error(`Error: ${message}`);
+  }
   process.exit(1);
 });

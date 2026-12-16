@@ -12,6 +12,16 @@ export interface JsonSchema {
   enum?: readonly (string | number | boolean)[];
   default?: unknown;
   format?: string;
+  minLength?: number;
+  minimum?: number;
+  exclusiveMinimum?: number;
+  maximum?: number;
+  additionalProperties?: boolean | JsonSchema;
+}
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
 }
 
 export interface Schema<T> {
@@ -27,10 +37,12 @@ export interface Schema<T> {
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 
 export class SchemaValidationError extends Error {
-  readonly issues: string[];
+  readonly issues: ValidationIssue[];
 
-  constructor(issues: string[]) {
-    super(`Input validation failed:\n  - ${issues.join("\n  - ")}`);
+  constructor(issues: ValidationIssue[]) {
+    super(
+      `Input validation failed:\n  - ${issues.map((i) => `${i.path}: ${i.message}`).join("\n  - ")}`,
+    );
     this.name = "SchemaValidationError";
     this.issues = issues;
   }
@@ -60,6 +72,8 @@ function makeSchema<T>(
       );
     },
     default(defaultValue: T): Schema<T> {
+      // Validate default eagerly at definition time
+      parseFn(defaultValue, "$.default");
       return makeSchema<T>(
         (value, path) => (value === undefined ? defaultValue : parseFn(value, path)),
         { ...jsonSchema, default: defaultValue },
@@ -81,7 +95,7 @@ function buildString(
 ): StringSchema {
   const base = makeSchema<string>((value, path) => {
     if (typeof value !== "string") {
-      throw new SchemaValidationError([`${path}: expected string, got ${typeof value}`]);
+      throw new SchemaValidationError([{ path, message: `expected string, got ${typeof value}` }]);
     }
     for (const check of checks) check(value, path);
     return value;
@@ -103,7 +117,7 @@ function buildString(
                 throw new Error("invalid protocol");
               }
             } catch {
-              throw new SchemaValidationError([`${path}: expected a valid http(s) URL`]);
+              throw new SchemaValidationError([{ path, message: "expected a valid http(s) URL" }]);
             }
           },
         ],
@@ -116,11 +130,90 @@ function buildString(
           ...checks,
           (v, path) => {
             if (v.length < n) {
-              throw new SchemaValidationError([`${path}: must be at least ${n} characters`]);
+              throw new SchemaValidationError([{ path, message: `must be at least ${n} characters` }]);
             }
           },
         ],
-        jsonSchema,
+        { ...jsonSchema, minLength: n },
+      );
+    },
+  };
+}
+
+export interface NumberSchema extends Schema<number> {
+  min(n: number): NumberSchema;
+  gt(n: number): NumberSchema;
+  max(n: number): NumberSchema;
+  positive(): NumberSchema;
+  int(): NumberSchema;
+}
+
+function buildNumber(
+  checks: Array<(v: number, path: string) => void> = [],
+  jsonSchema: JsonSchema = { type: "number" },
+): NumberSchema {
+  const base = makeSchema<number>((value, path) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new SchemaValidationError([
+        { path, message: `expected finite number, got ${typeof value === "number" ? String(value) : typeof value}` },
+      ]);
+    }
+    for (const check of checks) check(value, path);
+    return value;
+  }, jsonSchema);
+
+  return {
+    ...base,
+    describe(description: string): NumberSchema {
+      return buildNumber(checks, { ...jsonSchema, description });
+    },
+    min(n: number): NumberSchema {
+      return buildNumber(
+        [
+          ...checks,
+          (v, path) => {
+            if (v < n) throw new SchemaValidationError([{ path, message: `must be >= ${n}` }]);
+          },
+        ],
+        { ...jsonSchema, minimum: n },
+      );
+    },
+    gt(n: number): NumberSchema {
+      return buildNumber(
+        [
+          ...checks,
+          (v, path) => {
+            if (v <= n) throw new SchemaValidationError([{ path, message: `must be > ${n}` }]);
+          },
+        ],
+        { ...jsonSchema, exclusiveMinimum: n },
+      );
+    },
+    max(n: number): NumberSchema {
+      return buildNumber(
+        [
+          ...checks,
+          (v, path) => {
+            if (v > n) throw new SchemaValidationError([{ path, message: `must be <= ${n}` }]);
+          },
+        ],
+        { ...jsonSchema, maximum: n },
+      );
+    },
+    positive(): NumberSchema {
+      return this.gt(0);
+    },
+    int(): NumberSchema {
+      return buildNumber(
+        [
+          ...checks,
+          (v, path) => {
+            if (!Number.isInteger(v)) {
+              throw new SchemaValidationError([{ path, message: "must be an integer" }]);
+            }
+          },
+        ],
+        { ...jsonSchema, type: "integer" },
       );
     },
   };
@@ -145,29 +238,28 @@ export const s = {
     return buildString();
   },
 
-  number(): Schema<number> {
-    return makeSchema<number>((value, path) => {
-      if (typeof value !== "number" || Number.isNaN(value)) {
-        throw new SchemaValidationError([`${path}: expected number, got ${typeof value}`]);
-      }
-      return value;
-    }, { type: "number" });
+  number(): NumberSchema {
+    return buildNumber();
   },
 
   boolean(): Schema<boolean> {
     return makeSchema<boolean>((value, path) => {
       if (typeof value !== "boolean") {
-        throw new SchemaValidationError([`${path}: expected boolean, got ${typeof value}`]);
+        throw new SchemaValidationError([{ path, message: `expected boolean, got ${typeof value}` }]);
       }
       return value;
     }, { type: "boolean" });
+  },
+
+  unknown(): Schema<unknown> {
+    return makeSchema<unknown>((value) => value, {});
   },
 
   enum<const T extends readonly [string, ...string[]]>(values: T): Schema<T[number]> {
     return makeSchema<T[number]>((value, path) => {
       if (typeof value !== "string" || !values.includes(value)) {
         throw new SchemaValidationError([
-          `${path}: expected one of [${values.join(", ")}], got ${JSON.stringify(value)}`,
+          { path, message: `expected one of [${values.join(", ")}], got ${JSON.stringify(value)}` },
         ]);
       }
       return value as T[number];
@@ -178,22 +270,45 @@ export const s = {
     return makeSchema<T[]>(
       (value, path) => {
         if (!Array.isArray(value)) {
-          throw new SchemaValidationError([`${path}: expected array, got ${typeof value}`]);
+          throw new SchemaValidationError([{ path, message: `expected array, got ${typeof value}` }]);
         }
-        const issues: string[] = [];
+        const issues: ValidationIssue[] = [];
         const out: T[] = [];
         for (let i = 0; i < value.length; i++) {
           try {
             out.push(itemSchema.parse(value[i], `${path}[${i}]`));
           } catch (err) {
             if (err instanceof SchemaValidationError) issues.push(...err.issues);
-            else issues.push(`${path}[${i}]: ${String(err)}`);
+            else issues.push({ path: `${path}[${i}]`, message: String(err) });
           }
         }
         if (issues.length > 0) throw new SchemaValidationError(issues);
         return out;
       },
       { type: "array", items: itemSchema.toJsonSchema() },
+    );
+  },
+
+  record<T>(valueSchema: Schema<T>): Schema<Record<string, T>> {
+    return makeSchema<Record<string, T>>(
+      (value, path) => {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) {
+          throw new SchemaValidationError([{ path, message: "expected object" }]);
+        }
+        const issues: ValidationIssue[] = [];
+        const out: Record<string, T> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          try {
+            out[k] = valueSchema.parse(v, `${path}.${k}`);
+          } catch (err) {
+            if (err instanceof SchemaValidationError) issues.push(...err.issues);
+            else issues.push({ path: `${path}.${k}`, message: String(err) });
+          }
+        }
+        if (issues.length > 0) throw new SchemaValidationError(issues);
+        return out;
+      },
+      { type: "object", additionalProperties: valueSchema.toJsonSchema() },
     );
   },
 
@@ -209,15 +324,16 @@ export const s = {
       type: "object",
       properties,
       ...(required.length > 0 ? { required } : {}),
+      additionalProperties: false,
     };
 
     return makeSchema<InferShape<T>>((value, path) => {
-      const obj = value === undefined ? {} : value;
+      const obj = value === undefined && path === "$" ? {} : value;
       if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
-        throw new SchemaValidationError([`${path}: expected object`]);
+        throw new SchemaValidationError([{ path, message: "expected object" }]);
       }
       const record = obj as Record<string, unknown>;
-      const issues: string[] = [];
+      const issues: ValidationIssue[] = [];
       const result: Record<string, unknown> = {};
 
       for (const [key, field] of Object.entries(shape)) {
@@ -228,7 +344,7 @@ export const s = {
           }
         } catch (err) {
           if (err instanceof SchemaValidationError) issues.push(...err.issues);
-          else issues.push(`${path}.${key}: ${String(err)}`);
+          else issues.push({ path: `${path}.${key}`, message: String(err) });
         }
       }
 

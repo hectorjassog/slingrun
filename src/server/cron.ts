@@ -1,32 +1,85 @@
 import type { WorkflowMetadata } from "../runtime/sandbox.ts";
 
-function matchesField(expr: string, value: number, min: number, max: number): boolean {
+function parseBoundedInt(token: string, min: number, max: number): number {
+  if (!/^\d+$/.test(token)) {
+    throw new Error(`Invalid cron number "${token}"`);
+  }
+  const n = Number.parseInt(token, 10);
+  if (n < min || n > max) {
+    throw new Error(`Cron value ${n} out of range [${min}, ${max}]`);
+  }
+  return n;
+}
+
+function validateField(expr: string, min: number, max: number): void {
   for (const part of expr.split(",")) {
     const trimmed = part.trim();
-    if (trimmed === "*") return true;
+    if (!trimmed) throw new Error(`Empty cron token in "${expr}"`);
+    if (trimmed === "*") continue;
 
-    const [rangePart, stepPart] = trimmed.split("/");
-    const step = stepPart ? Number.parseInt(stepPart, 10) : 1;
-    if (!Number.isFinite(step) || step <= 0) return false;
-
-    if (rangePart === "*") {
-      if ((value - min) % step === 0) return true;
-      continue;
+    const pieces = trimmed.split("/");
+    if (pieces.length > 2) throw new Error(`Invalid cron step syntax "${trimmed}"`);
+    const [rangePart, stepPart] = pieces;
+    if (stepPart !== undefined) {
+      parseBoundedInt(stepPart, 1, max - min + 1);
     }
 
+    if (rangePart === "*") continue;
     if (rangePart.includes("-")) {
-      const [startStr, endStr] = rangePart.split("-");
-      const start = Number.parseInt(startStr, 10);
-      const end = Number.parseInt(endStr, 10);
-      if (value >= Math.max(start, min) && value <= Math.min(end, max) && (value - start) % step === 0) {
-        return true;
-      }
-      continue;
+      const bounds = rangePart.split("-");
+      if (bounds.length !== 2) throw new Error(`Invalid cron range "${rangePart}"`);
+      const start = parseBoundedInt(bounds[0], min, max);
+      const end = parseBoundedInt(bounds[1], min, max);
+      if (start > end) throw new Error(`Cron range start > end in "${rangePart}"`);
+    } else {
+      parseBoundedInt(rangePart, min, max);
     }
-
-    const exact = Number.parseInt(rangePart, 10);
-    if (exact === value) return true;
   }
+}
+
+export function validateCron(expression: string): void {
+  const fields = expression.trim().split(/\s+/);
+  if (fields.length !== 5) {
+    throw new Error(`Invalid cron expression "${expression}". Expected 5 fields (min hour dom mon dow).`);
+  }
+  validateField(fields[0], 0, 59);
+  validateField(fields[1], 0, 23);
+  validateField(fields[2], 1, 31);
+  validateField(fields[3], 1, 12);
+  validateField(fields[4], 0, 7);
+}
+
+function matchesField(expr: string, value: number, min: number, max: number, allowSunday7 = false): boolean {
+  const checkVal = (target: number): boolean => {
+    for (const part of expr.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed === "*") return true;
+
+      const [rangePart, stepPart] = trimmed.split("/");
+      const step = stepPart ? Number.parseInt(stepPart, 10) : 1;
+
+      if (rangePart === "*") {
+        if ((target - min) % step === 0) return true;
+        continue;
+      }
+
+      if (rangePart.includes("-")) {
+        const [startStr, endStr] = rangePart.split("-");
+        const start = Number.parseInt(startStr, 10);
+        const end = Number.parseInt(endStr, 10);
+        if (target >= start && target <= end && (target - start) % step === 0) {
+          return true;
+        }
+        continue;
+      }
+
+      if (Number.parseInt(rangePart, 10) === target) return true;
+    }
+    return false;
+  };
+
+  if (checkVal(value)) return true;
+  if (allowSunday7 && value === 0 && checkVal(7)) return true;
   return false;
 }
 
@@ -35,17 +88,14 @@ function matchesField(expr: string, value: number, min: number, max: number): bo
  * matches the given Date (local time).
  */
 export function matchesCron(expression: string, date: Date): boolean {
-  const fields = expression.trim().split(/\s+/);
-  if (fields.length !== 5) {
-    throw new Error(`Invalid cron expression "${expression}". Expected 5 fields.`);
-  }
-  const [minF, hourF, domF, monF, dowF] = fields;
+  validateCron(expression);
+  const [minF, hourF, domF, monF, dowF] = expression.trim().split(/\s+/);
   return (
     matchesField(minF, date.getMinutes(), 0, 59) &&
     matchesField(hourF, date.getHours(), 0, 23) &&
     matchesField(domF, date.getDate(), 1, 31) &&
     matchesField(monF, date.getMonth() + 1, 1, 12) &&
-    matchesField(dowF, date.getDay(), 0, 6)
+    matchesField(dowF, date.getDay(), 0, 7, true)
   );
 }
 
@@ -57,12 +107,21 @@ export class CronScheduler {
 
   constructor(workflows: WorkflowMetadata[], onTrigger: (wf: WorkflowMetadata) => void) {
     this.workflows = workflows.filter((w) => Boolean(w.trigger.cron));
+    for (const wf of this.workflows) {
+      if (wf.trigger.cron) validateCron(wf.trigger.cron);
+    }
     this.onTrigger = onTrigger;
   }
 
   start(): void {
     if (this.timer || this.workflows.length === 0) return;
-    this.timer = setInterval(() => this.tick(new Date()), 10_000);
+    this.timer = setInterval(() => {
+      try {
+        this.tick(new Date());
+      } catch {
+        // Never crash the host server from a scheduler tick
+      }
+    }, 10_000);
     this.timer.unref();
   }
 

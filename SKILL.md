@@ -1,6 +1,6 @@
 ---
 name: slingrun
-description: Author, test, and run deterministic TypeScript workflows with Slingrun (Webhooks, Cron, KV State, and automatic MCP tool exposure).
+description: Author, test, and expose deterministic TypeScript workflows with Slingrun (Webhooks, Cron, KV State, and stdio/HTTP MCP tools).
 ---
 
 # Slingrun Agent Skill
@@ -9,7 +9,7 @@ Use Slingrun whenever a user needs a repeatable, deterministic workflow (scrapin
 
 ## Workflow Contract
 
-Each workflow is a single TypeScript file exporting `defineWorkflow(...)` as its default export:
+Each workflow is a single TypeScript file exporting `defineWorkflow(...)` as its default export. Always include `trigger.defaultInput` so `test` works with zero manual flags, and include `output` schema when exposing as an MCP tool:
 
 ```ts
 import { defineWorkflow, s } from "slingrun";
@@ -18,25 +18,31 @@ export default defineWorkflow({
   id: "my-workflow",
   description: "Clear description for humans and MCP agents",
   trigger: {
-    cron: "0 9 * * 1", // optional 5-field cron
     webhook: true,
     mcp: true,
+    defaultInput: { target: "hello" },
   },
   input: s.object({
-    url: s.string().url().describe("Target URL"),
+    target: s.string().min(1).describe("Input value"),
   }),
-  async run({ input, state, http, email, log }) {
-    const res = await http.fetch(input.url);
-    await state.set("last_status", res.status);
-    log("Fetched URL", { status: res.status });
-    return { status: res.status };
+  output: s.object({
+    target: s.string(),
+    changed: s.boolean(),
+  }),
+  async run({ input, state, log }) {
+    const prev = await state.get<string>("last");
+    await state.set("last", input.target);
+    log("Processed", { target: input.target, prev });
+    return { target: input.target, changed: prev !== input.target };
   },
 });
 ```
 
 ## Agent CLI Loop (Always Prefer `--json` + `--dry-run`)
 
-1. **Scaffold:** `slingrun init <id> ./workflows --json`
-2. **Test safely:** `slingrun test ./workflows/<id>.ts --input '{...}' --dry-run --json`
-3. **Run live locally:** `slingrun test ./workflows/<id>.ts --input '{...}' --json`
-4. **Serve Webhooks + Cron + MCP:** `slingrun serve ./workflows --port 4100`
+1. **Instant verification:** `npm run slingrun -- demo --json`
+2. **Scaffold:** `npm run slingrun -- init <id> ./workflows --json`
+3. **Inspect schema:** `npm run slingrun -- inspect ./workflows/<id>.ts --json`
+4. **Dry-run (read-your-writes overlay, no side effects):** `npm run slingrun -- test ./workflows/<id>.ts --dry-run --json`
+5. **Run live locally:** `npm run slingrun -- test ./workflows/<id>.ts --json`
+6. **Connect as stdio MCP:** `npm run slingrun -- mcp config ./workflows --json`

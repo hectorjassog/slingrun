@@ -1,5 +1,19 @@
+import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
-import type { WorkflowContext, WorkflowDefinition } from "../sdk/index.ts";
+import { SchemaValidationError } from "../sdk/index.ts";
+import type { EmailSendResult, WorkflowContext, WorkflowDefinition } from "../sdk/index.ts";
+
+// Allow any workflow file anywhere on disk to `import { defineWorkflow, s } from "slingrun"`
+// with zero local node_modules or relative paths.
+const SDK_ENTRY_URL = new URL("../sdk/index.ts", import.meta.url).href;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "slingrun" || specifier === "slingrun/sdk") {
+      return { url: SDK_ENTRY_URL, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
 
 interface HostCommand {
   type: "inspect" | "execute";
@@ -23,11 +37,24 @@ const pendingRpc = new Map<
   { resolve: (value: unknown) => void; reject: (err: Error) => void }
 >();
 
+function sendAndExit(payload: unknown, code: number): void {
+  if (typeof process.send === "function" && process.connected) {
+    process.send(payload, () => process.exit(code));
+  } else {
+    process.exit(code);
+  }
+}
+
 function callHost(method: string, params: Record<string, unknown>): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const rpcId = ++rpcSeq;
     pendingRpc.set(rpcId, { resolve, reject });
-    process.send?.({ type: "rpc_request", rpcId, method, params });
+    if (typeof process.send !== "function" || !process.connected) {
+      pendingRpc.delete(rpcId);
+      reject(new Error("Host IPC channel disconnected"));
+      return;
+    }
+    process.send({ type: "rpc_request", rpcId, method, params });
   });
 }
 
@@ -56,19 +83,23 @@ process.on("message", async (msg: HostCommand | RpcResponse) => {
     const wf = await loadWorkflow(msg.filePath);
 
     if (msg.type === "inspect") {
-      process.send?.({
-        type: "inspect_result",
-        ok: true,
-        metadata: {
-          id: wf.id,
-          description: wf.description,
-          trigger: wf.trigger,
-          inputSchema: wf.input.toJsonSchema(),
-          timeoutMs: wf.timeoutMs,
-          filePath: msg.filePath,
+      sendAndExit(
+        {
+          type: "inspect_result",
+          ok: true,
+          metadata: {
+            id: wf.id,
+            description: wf.description,
+            trigger: wf.trigger,
+            inputSchema: wf.input.toJsonSchema(),
+            ...(wf.output ? { outputSchema: wf.output.toJsonSchema() } : {}),
+            timeoutMs: wf.timeoutMs,
+            filePath: msg.filePath,
+          },
         },
-      });
-      process.exit(0);
+        0,
+      );
+      return;
     }
 
     if (msg.type === "execute") {
@@ -79,34 +110,32 @@ process.on("message", async (msg: HostCommand | RpcResponse) => {
         input: parsedInput,
         dryRun: Boolean(msg.dryRun),
         log(message: string, data?: unknown) {
-          process.send?.({
-            type: "log",
-            entry: {
-              ts: new Date().toISOString(),
-              level: "info",
-              message,
-              ...(data !== undefined ? { data } : {}),
-            },
-          });
+          if (process.connected) {
+            process.send?.({
+              type: "log",
+              entry: {
+                ts: new Date().toISOString(),
+                level: "info",
+                message,
+                ...(data !== undefined ? { data } : {}),
+              },
+            });
+          }
         },
         state: {
           async get<T = unknown>(key: string): Promise<T | null> {
-            return (await callHost("state.get", { workflowId: wf.id, key })) as T | null;
+            return (await callHost("state.get", { key })) as T | null;
           },
           async set(key: string, value: unknown): Promise<void> {
-            await callHost("state.set", { workflowId: wf.id, key, value });
+            await callHost("state.set", { key, value });
           },
           async delete(key: string): Promise<void> {
-            await callHost("state.delete", { workflowId: wf.id, key });
+            await callHost("state.delete", { key });
           },
         },
         email: {
           async send(message) {
-            return (await callHost("email.send", {
-              workflowId: wf.id,
-              dryRun: Boolean(msg.dryRun),
-              message,
-            })) as { delivered: boolean; dryRun: boolean; id: string };
+            return (await callHost("email.send", { message })) as EmailSendResult;
           },
         },
         http: {
@@ -127,22 +156,30 @@ process.on("message", async (msg: HostCommand | RpcResponse) => {
         },
       };
 
-      const output = await wf.run(ctx);
-      process.send?.({
-        type: "execute_result",
-        ok: true,
-        workflowId: wf.id,
-        output: output === undefined ? null : output,
-      });
-      process.exit(0);
+      const rawOutput = await wf.run(ctx);
+      const output = wf.output ? wf.output.parse(rawOutput, "$output") : rawOutput;
+
+      sendAndExit(
+        {
+          type: "execute_result",
+          ok: true,
+          workflowId: wf.id,
+          output: output === undefined ? null : output,
+        },
+        0,
+      );
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    process.send?.({
-      type: msg.type === "inspect" ? "inspect_result" : "execute_result",
-      ok: false,
-      error: message,
-    });
-    process.exit(1);
+    const issues = err instanceof SchemaValidationError ? err.issues : undefined;
+    sendAndExit(
+      {
+        type: msg.type === "inspect" ? "inspect_result" : "execute_result",
+        ok: false,
+        error: message,
+        ...(issues ? { issues } : {}),
+      },
+      1,
+    );
   }
 });

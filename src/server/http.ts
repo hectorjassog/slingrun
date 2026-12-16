@@ -4,6 +4,7 @@ import { executeWorkflowFile } from "../runtime/sandbox.ts";
 import type { WorkflowMetadata } from "../runtime/sandbox.ts";
 import type { SlingrunStore } from "../runtime/store.ts";
 import { CronScheduler } from "./cron.ts";
+import { handleMcpMessage } from "./mcp.ts";
 
 export interface ServerOptions {
   workflows: WorkflowMetadata[];
@@ -46,117 +47,22 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-async function handleMcp(
-  body: unknown,
-  byId: Map<string, WorkflowMetadata>,
-  store: SlingrunStore,
-): Promise<{ status: number; payload: unknown }> {
-  if (typeof body !== "object" || body === null) {
-    return {
-      status: 400,
-      payload: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } },
-    };
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]";
+  } catch {
+    return false;
   }
-  const rpc = body as { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
-  const id = rpc.id ?? null;
-
-  if (rpc.method === "notifications/initialized") {
-    return { status: 202, payload: null };
-  }
-
-  if (rpc.method === "initialize") {
-    return {
-      status: 200,
-      payload: {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          protocolVersion: "2024-11-05",
-          capabilities: { tools: {} },
-          serverInfo: { name: "slingrun", version: "0.1.0" },
-        },
-      },
-    };
-  }
-
-  if (rpc.method === "ping") {
-    return { status: 200, payload: { jsonrpc: "2.0", id, result: {} } };
-  }
-
-  if (rpc.method === "tools/list") {
-    const tools = Array.from(byId.values())
-      .filter((wf) => wf.trigger.mcp !== false)
-      .map((wf) => ({
-        name: wf.id,
-        description: wf.description,
-        inputSchema: wf.inputSchema,
-      }));
-    return { status: 200, payload: { jsonrpc: "2.0", id, result: { tools } } };
-  }
-
-  if (rpc.method === "tools/call") {
-    const name = String(rpc.params?.name ?? "");
-    const args = (rpc.params?.arguments ?? {}) as Record<string, unknown>;
-    const wf = byId.get(name);
-    if (!wf || wf.trigger.mcp === false) {
-      return {
-        status: 200,
-        payload: {
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32602, message: `Unknown MCP tool "${name}"` },
-        },
-      };
-    }
-
-    const record = await executeWorkflowFile({
-      filePath: wf.filePath,
-      workflowId: wf.id,
-      input: args,
-      trigger: "mcp",
-      timeoutMs: wf.timeoutMs,
-      store,
-    });
-
-    if (record.status !== "ok") {
-      return {
-        status: 200,
-        payload: {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: true,
-            content: [{ type: "text", text: record.error ?? "Workflow execution failed" }],
-          },
-        },
-      };
-    }
-
-    return {
-      status: 200,
-      payload: {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          content: [{ type: "text", text: JSON.stringify(record.output, null, 2) }],
-          structuredContent: record.output,
-        },
-      },
-    };
-  }
-
-  return {
-    status: 200,
-    payload: {
-      jsonrpc: "2.0",
-      id,
-      error: { code: -32601, message: `Method not found: ${String(rpc.method)}` },
-    },
-  };
 }
 
-function renderStudioHtml(workflows: WorkflowMetadata[]): string {
-  const wfJson = JSON.stringify(workflows);
+function sanitizePublicWorkflow(wf: WorkflowMetadata): Omit<WorkflowMetadata, "filePath"> {
+  const { filePath: _hidden, ...pub } = wf;
+  return pub;
+}
+
+function renderStudioHtml(): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -167,7 +73,7 @@ function renderStudioHtml(workflows: WorkflowMetadata[]): string {
     :root { color-scheme: dark; --bg:#0b0d12; --card:#131722; --border:#23293a; --text:#e8ecf4; --muted:#8c96ad; --accent:#5eead4; --err:#fb7185; }
     * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
     body { margin:0; background:var(--bg); color:var(--text); padding:28px; max-width:1100px; margin-inline:auto; }
-    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px; gap:12px; flex-wrap:wrap; }
     h1 { margin:0; font-size:20px; letter-spacing:-0.02em; }
     .badge { font-size:12px; padding:3px 8px; border-radius:999px; background:#1c2333; color:var(--accent); border:1px solid var(--border); font-family: ui-monospace, monospace; }
     .grid { display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
@@ -178,11 +84,11 @@ function renderStudioHtml(workflows: WorkflowMetadata[]): string {
     .wf-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
     .wf-id { font-family: ui-monospace, monospace; font-weight:600; color:var(--accent); }
     .meta { font-size:12px; color:var(--muted); margin:6px 0 10px; }
-    textarea { width:100%; min-height:66px; background:#0b0d12; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font-family:ui-monospace, monospace; font-size:12px; }
+    textarea { width:100%; min-height:72px; background:#0b0d12; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font-family:ui-monospace, monospace; font-size:12px; }
     .actions { display:flex; gap:8px; margin-top:8px; }
     button { cursor:pointer; border-radius:8px; border:1px solid var(--border); padding:7px 12px; font-size:12px; font-weight:600; background:#1b2234; color:var(--text); }
     button.primary { background:var(--accent); color:#071314; border-color:transparent; }
-    pre { background:#0b0d12; border:1px solid var(--border); border-radius:8px; padding:10px; font-size:12px; overflow:auto; max-height:240px; }
+    pre { background:#0b0d12; border:1px solid var(--border); border-radius:8px; padding:10px; font-size:12px; overflow:auto; max-height:240px; white-space:pre-wrap; }
     .run { padding:10px; border-bottom:1px solid var(--border); font-size:12px; }
     .ok { color:var(--accent); } .err { color:var(--err); }
   </style>
@@ -195,7 +101,7 @@ function renderStudioHtml(workflows: WorkflowMetadata[]): string {
   <div class="grid">
     <section class="card">
       <h2>Workflows</h2>
-      <div id="workflows"></div>
+      <div id="workflows">Loading...</div>
     </section>
     <section class="card">
       <h2>Recent Runs</h2>
@@ -203,64 +109,91 @@ function renderStudioHtml(workflows: WorkflowMetadata[]): string {
     </section>
   </div>
   <script>
-    const workflows = ${wfJson};
     const wfRoot = document.getElementById("workflows");
     const runsRoot = document.getElementById("runs");
 
-    for (const wf of workflows) {
-      const el = document.createElement("div");
-      el.className = "wf";
-      const sample = JSON.stringify(wf.trigger?.defaultInput || {}, null, 2);
-      el.innerHTML = \`
-        <div class="wf-head">
-          <span class="wf-id">\${wf.id}</span>
-          <span class="badge">\${wf.trigger?.cron ? "cron: " + wf.trigger.cron : "on-demand"}</span>
-        </div>
-        <div class="meta">\${wf.description}</div>
-        <textarea id="in-\${wf.id}">\${sample}</textarea>
-        <div class="actions">
-          <button class="primary" onclick="runWf('\${wf.id}', false)">Run</button>
-          <button onclick="runWf('\${wf.id}', true)">Dry Run</button>
-        </div>
-        <pre id="out-\${wf.id}" style="display:none"></pre>
-      \`;
-      wfRoot.appendChild(el);
+    function el(tag, props, text) {
+      const node = document.createElement(tag);
+      if (props) Object.assign(node, props);
+      if (text !== undefined) node.textContent = text;
+      return node;
     }
 
-    async function runWf(id, dryRun) {
-      const outEl = document.getElementById("out-" + id);
-      outEl.style.display = "block";
-      outEl.textContent = "Running in sandbox...";
-      try {
-        const body = document.getElementById("in-" + id).value || "{}";
-        const res = await fetch("/run/" + id + (dryRun ? "?dryRun=true" : ""), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body,
-        });
-        const data = await res.json();
-        outEl.textContent = JSON.stringify(data, null, 2);
-        refreshRuns();
-      } catch (e) {
-        outEl.textContent = String(e);
+    async function loadWorkflows() {
+      const res = await fetch("/workflows");
+      const { workflows } = await res.json();
+      wfRoot.textContent = "";
+      if (!workflows.length) {
+        wfRoot.appendChild(el("div", { className: "meta" }, "No workflows registered."));
+        return;
+      }
+
+      for (const wf of workflows) {
+        const card = el("div", { className: "wf" });
+        const head = el("div", { className: "wf-head" });
+        head.appendChild(el("span", { className: "wf-id" }, wf.id));
+        head.appendChild(el("span", { className: "badge" }, wf.trigger && wf.trigger.cron ? "cron: " + wf.trigger.cron : "on-demand"));
+        card.appendChild(head);
+        card.appendChild(el("div", { className: "meta" }, wf.description || ""));
+
+        const textarea = el("textarea", { value: JSON.stringify((wf.trigger && wf.trigger.defaultInput) || {}, null, 2) });
+        card.appendChild(textarea);
+
+        const outEl = el("pre", { style: "display:none" });
+        const actions = el("div", { className: "actions" });
+
+        const runBtn = el("button", { className: "primary", type: "button" }, "Run");
+        const dryBtn = el("button", { type: "button" }, "Dry Run");
+
+        const execute = async (dryRun) => {
+          outEl.style.display = "block";
+          outEl.textContent = "Running in sandbox...";
+          try {
+            const resp = await fetch("/run/" + encodeURIComponent(wf.id) + (dryRun ? "?dryRun=true" : ""), {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: textarea.value || "{}",
+            });
+            const data = await resp.json();
+            outEl.textContent = JSON.stringify(data, null, 2);
+            refreshRuns();
+          } catch (err) {
+            outEl.textContent = String(err);
+          }
+        };
+
+        runBtn.addEventListener("click", () => execute(false));
+        dryBtn.addEventListener("click", () => execute(true));
+        actions.appendChild(runBtn);
+        actions.appendChild(dryBtn);
+        card.appendChild(actions);
+        card.appendChild(outEl);
+        wfRoot.appendChild(card);
       }
     }
 
     async function refreshRuns() {
       const res = await fetch("/runs?limit=15");
       const { runs } = await res.json();
-      if (!runs.length) { runsRoot.innerHTML = '<div class="meta">No runs yet.</div>'; return; }
-      runsRoot.innerHTML = runs.map(r => \`
-        <div class="run">
-          <strong class="\${r.status === 'ok' ? 'ok' : 'err'}">\${r.status.toUpperCase()}</strong>
-          · <code>\${r.workflowId}</code>
-          · \${r.trigger}\${r.dryRun ? ' (dry-run)' : ''}
-          · \${r.durationMs}ms
-          <div class="meta">\${r.id} · \${r.createdAt}</div>
-          \${r.error ? '<div class="err">' + r.error + '</div>' : ''}
-        </div>
-      \`).join("");
+      runsRoot.textContent = "";
+      if (!runs.length) {
+        runsRoot.appendChild(el("div", { className: "meta" }, "No runs yet."));
+        return;
+      }
+      for (const r of runs) {
+        const row = el("div", { className: "run" });
+        const statusEl = el("strong", { className: r.status === "ok" ? "ok" : "err" }, String(r.status).toUpperCase());
+        row.appendChild(statusEl);
+        row.appendChild(document.createTextNode(" · "));
+        row.appendChild(el("code", null, r.workflowId));
+        row.appendChild(document.createTextNode(" · " + r.trigger + (r.dryRun ? " (dry-run)" : "") + " · " + r.durationMs + "ms"));
+        row.appendChild(el("div", { className: "meta" }, r.id + " · " + r.createdAt));
+        if (r.error) row.appendChild(el("div", { className: "err" }, r.error));
+        runsRoot.appendChild(row);
+      }
     }
+
+    loadWorkflows();
     refreshRuns();
   </script>
 </body>
@@ -286,8 +219,11 @@ export function startSlingrunServer(options: ServerOptions): Promise<RunningServ
       const path = url.pathname;
 
       if (req.method === "GET" && path === "/") {
-        const html = renderStudioHtml(options.workflows);
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        const html = renderStudioHtml();
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+        });
         res.end(html);
         return;
       }
@@ -298,7 +234,7 @@ export function startSlingrunServer(options: ServerOptions): Promise<RunningServ
       }
 
       if (req.method === "GET" && path === "/workflows") {
-        sendJson(res, 200, { workflows: options.workflows });
+        sendJson(res, 200, { workflows: options.workflows.map(sanitizePublicWorkflow) });
         return;
       }
 
@@ -309,10 +245,41 @@ export function startSlingrunServer(options: ServerOptions): Promise<RunningServ
         return;
       }
 
-      if (req.method === "POST" && path === "/mcp") {
+      if (req.method === "GET" && path === "/outbox") {
+        sendJson(res, 200, { emails: options.store.listOutbox(25) });
+        return;
+      }
+
+      if (path === "/mcp") {
+        if (!isAllowedOrigin(req.headers.origin)) {
+          sendJson(res, 403, { error: "Forbidden Origin" });
+          return;
+        }
+        if (req.method === "GET") {
+          res.writeHead(405, { allow: "POST" });
+          res.end();
+          return;
+        }
+        if (req.method !== "POST") {
+          res.writeHead(405, { allow: "POST" });
+          res.end();
+          return;
+        }
+
         const raw = await readBody(req);
-        const body = raw.trim() ? JSON.parse(raw) : null;
-        const { status, payload } = await handleMcp(body, byId, options.store);
+        let body: unknown;
+        try {
+          body = raw.trim() ? JSON.parse(raw) : null;
+        } catch {
+          sendJson(res, 400, {
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32700, message: "Parse error: invalid JSON" },
+          });
+          return;
+        }
+
+        const { status, payload } = await handleMcpMessage(body, byId, options.store);
         if (payload === null) {
           res.writeHead(status);
           res.end();
@@ -330,7 +297,13 @@ export function startSlingrunServer(options: ServerOptions): Promise<RunningServ
           return;
         }
         const raw = await readBody(req);
-        const input = raw.trim() ? JSON.parse(raw) : {};
+        let input: unknown;
+        try {
+          input = raw.trim() ? JSON.parse(raw) : (wf.trigger.defaultInput ?? {});
+        } catch {
+          sendJson(res, 400, { error: "Invalid JSON request body" });
+          return;
+        }
         const dryRun = url.searchParams.get("dryRun") === "true";
 
         const record = await executeWorkflowFile({

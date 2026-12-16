@@ -1,6 +1,6 @@
 {
   "name": "slingrun",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Open-source deterministic workflow runtime for coders and coding agents. One file -> Webhook, Cron, and MCP tool.",
   "type": "module",
   "license": "MIT",
@@ -16,12 +16,21 @@
     ".": "./src/sdk/index.ts",
     "./sdk": "./src/sdk/index.ts"
   },
+  "files": [
+    "bin",
+    "src",
+    "examples",
+    "SKILL.md",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "slingrun": "node --no-warnings --experimental-strip-types src/cli/main.ts",
+    "slingrun": "node ./bin/slingrun.mjs",
+    "demo": "node ./bin/slingrun.mjs demo",
     "test": "node --no-warnings --experimental-strip-types --test tests/slingrun.test.ts"
   },
   "engines": {
-    "node": ">=22.6.0"
+    "node": ">=22.13.0"
   },
   "keywords": [
     "workflows",

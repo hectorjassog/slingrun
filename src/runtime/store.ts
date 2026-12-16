@@ -9,6 +9,12 @@ export interface LogEntry {
   data?: unknown;
 }
 
+export interface EffectRecord {
+  type: "state.set" | "state.delete" | "email.send" | "http.fetch";
+  status: "applied" | "simulated" | "suppressed" | "blocked";
+  detail: Record<string, unknown>;
+}
+
 export interface RunRecord {
   id: string;
   workflowId: string;
@@ -19,7 +25,17 @@ export interface RunRecord {
   output: unknown;
   error: string | null;
   logs: LogEntry[];
+  effects: EffectRecord[];
   durationMs: number;
+  createdAt: string;
+}
+
+export interface OutboxEmail {
+  id: string;
+  workflowId: string;
+  to: string;
+  subject: string;
+  text: string;
   createdAt: string;
 }
 
@@ -54,13 +70,29 @@ export class SlingrunStore {
         output_json TEXT,
         error TEXT,
         logs_json TEXT NOT NULL,
+        effects_json TEXT NOT NULL DEFAULT '[]',
         duration_ms INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS outbox (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body_text TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_runs_workflow_created
         ON runs (workflow_id, created_at DESC);
     `);
+
+    // Lightweight migration for existing v0.1 databases lacking effects_json
+    const cols = this.db.prepare("PRAGMA table_info(runs)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "effects_json")) {
+      this.db.exec("ALTER TABLE runs ADD COLUMN effects_json TEXT NOT NULL DEFAULT '[]'");
+    }
   }
 
   getState<T = unknown>(workflowId: string, key: string): T | null {
@@ -88,13 +120,36 @@ export class SlingrunStore {
       .run(workflowId, key);
   }
 
+  recordOutbox(email: OutboxEmail): void {
+    this.db
+      .prepare(
+        `INSERT INTO outbox (id, workflow_id, recipient, subject, body_text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(email.id, email.workflowId, email.to, email.subject, email.text, email.createdAt);
+  }
+
+  listOutbox(limit = 20): OutboxEmail[] {
+    const rows = this.db
+      .prepare("SELECT * FROM outbox ORDER BY created_at DESC LIMIT ?")
+      .all(limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      workflowId: String(r.workflow_id),
+      to: String(r.recipient),
+      subject: String(r.subject),
+      text: String(r.body_text),
+      createdAt: String(r.created_at),
+    }));
+  }
+
   recordRun(run: RunRecord): void {
     this.db
       .prepare(
         `INSERT INTO runs (
            id, workflow_id, trigger, status, dry_run,
-           input_json, output_json, error, logs_json, duration_ms, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           input_json, output_json, error, logs_json, effects_json, duration_ms, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         run.id,
@@ -106,6 +161,7 @@ export class SlingrunStore {
         run.output === undefined ? null : JSON.stringify(run.output),
         run.error,
         JSON.stringify(run.logs),
+        JSON.stringify(run.effects ?? []),
         run.durationMs,
         run.createdAt,
       );
@@ -133,6 +189,7 @@ export class SlingrunStore {
       output: r.output_json == null ? null : JSON.parse(String(r.output_json)),
       error: r.error == null ? null : String(r.error),
       logs: JSON.parse(String(r.logs_json)) as LogEntry[],
+      effects: JSON.parse(String(r.effects_json ?? "[]")) as EffectRecord[],
       durationMs: Number(r.duration_ms),
       createdAt: String(r.created_at),
     }));
