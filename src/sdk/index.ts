@@ -29,14 +29,24 @@ export interface EmailMessage {
 }
 
 export interface EmailSendResult {
-  status: "simulated" | "suppressed";
-  delivered: false;
+  status: "sent" | "simulated" | "suppressed";
+  delivered: boolean;
+  provider: "resend" | "local-outbox" | "dry-run";
   dryRun: boolean;
   id: string;
 }
 
 export interface EmailClient {
   send(message: EmailMessage): Promise<EmailSendResult>;
+}
+
+export interface BrowserClient {
+  text(url: string, selector: string): Promise<{ text: string | null; engine: "playwright" | "fetch-lite"; status: number }>;
+  scrape(
+    url: string,
+    selectors: Record<string, string>,
+  ): Promise<{ data: Record<string, string | null>; engine: "playwright" | "fetch-lite"; status: number }>;
+  html(url: string): Promise<{ html: string; engine: "playwright" | "fetch-lite"; status: number }>;
 }
 
 export interface HttpResponse {
@@ -61,6 +71,7 @@ export interface WorkflowContext<TInput> {
   readonly dryRun: boolean;
   readonly state: StateClient;
   readonly email: EmailClient;
+  readonly browser: BrowserClient;
   readonly http: HttpClient;
   log(message: string, data?: unknown): void;
 }

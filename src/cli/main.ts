@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startCloudServer } from "../cloud/server.ts";
 import { discoverWorkflows, resolveDefaultWorkflowDir } from "../runtime/loader.ts";
 import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts";
 import { SlingrunStore } from "../runtime/store.ts";
@@ -11,11 +13,18 @@ import { handleMcpMessage, startMcpStdioServer } from "../server/mcp.ts";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, "../..");
 const BIN_PATH = resolve(PROJECT_ROOT, "bin/slingrun.mjs");
+const USER_CONFIG_PATH = join(homedir(), ".slingrun", "config.json");
 
 interface ParsedArgs {
   command: string;
   positionals: string[];
   flags: Record<string, string | boolean>;
+}
+
+interface CloudConfig {
+  url: string;
+  tenant: string;
+  token: string;
 }
 
 const BOOLEAN_FLAGS = new Set(["json", "dry-run", "example", "stdin", "help", "h"]);
@@ -56,9 +65,30 @@ function readStdin(): Promise<string> {
   });
 }
 
+function loadCloudConfig(): CloudConfig | null {
+  if (process.env.SLINGRUN_TOKEN && process.env.SLINGRUN_CLOUD_URL) {
+    return {
+      url: process.env.SLINGRUN_CLOUD_URL.replace(/\/$/, ""),
+      tenant: process.env.SLINGRUN_TENANT ?? "default",
+      token: process.env.SLINGRUN_TOKEN,
+    };
+  }
+  if (!existsSync(USER_CONFIG_PATH)) return null;
+  try {
+    return JSON.parse(readFileSync(USER_CONFIG_PATH, "utf-8")) as CloudConfig;
+  } catch {
+    return null;
+  }
+}
+
+function saveCloudConfig(cfg: CloudConfig): void {
+  mkdirSync(dirname(USER_CONFIG_PATH), { recursive: true });
+  writeFileSync(USER_CONFIG_PATH, JSON.stringify(cfg, null, 2), { encoding: "utf-8", mode: 0o600 });
+}
+
 function printHelp(): void {
   console.log(`
-Slingrun v0.2.0 — Deterministic workflow runtime for coders & coding agents
+Slingrun v0.3.0 — Fractional servers for deterministic workflows & MCP tools
 
 Usage:
   slingrun demo [--json]                        Run a 1-command verified workflow + MCP demo
@@ -67,10 +97,14 @@ Usage:
   slingrun test <file> [--input '{...}'|@file]  Run a workflow locally in the sandbox
                        [--stdin] [--dry-run] [--json]
   slingrun list [dir] [--json]                  Discover workflows in ./workflows (or ./examples)
-  slingrun serve [dir] [--port 4100] [--json]   Start Studio, Webhooks, Cron, and HTTP MCP server
+  slingrun dev [dir] [--port 4100]              Start Studio + Webhooks + Cron + MCP with hot-reload
+  slingrun serve [dir] [--port 4100] [--json]   Start local production server (no file watcher)
   slingrun mcp [dir]                            Run stdio MCP server (for Claude Code / Cursor)
   slingrun mcp config [dir] [--json]            Print paste-ready MCP client config snippets
   slingrun runs [--workflow <id>] [--json]      View recent runs from local SQLite store
+  slingrun login [--tenant <name>] [--url ...]  Authenticate or create a Slingrun Cloud tenant token
+  slingrun deploy <file|dir> [--url ...]        Deploy workflow(s) to Slingrun Cloud
+  slingrun cloud [--port 4200]                  Run the self-hostable Slingrun Cloud control plane
 `.trim());
 }
 
@@ -151,7 +185,7 @@ async function runDemo(asJson: boolean): Promise<void> {
             nextCommands: [
               "slingrun init my-workflow",
               "slingrun test workflows/my-workflow.ts",
-              "slingrun serve examples --port 4100",
+              "slingrun dev examples",
             ],
           },
           null,
@@ -161,7 +195,7 @@ async function runDemo(asJson: boolean): Promise<void> {
       return;
     }
 
-    console.log("✓ Slingrun v0.2 ready (zero dependencies)");
+    console.log("✓ Slingrun v0.3 ready (zero runtime dependencies)");
     console.log(`✓ Loaded ${meta.id} (${run.durationMs}ms sandboxed run)`);
     console.log("✓ Verified MCP lifecycle (initialize -> tools/list -> tools/call)");
     console.log("");
@@ -171,8 +205,9 @@ async function runDemo(asJson: boolean): Promise<void> {
     console.log(`  ${snippets.stdio.claudeCode}`);
     console.log("");
     console.log("Create and run your own workflow in 10 seconds:");
-    console.log("  slingrun init my-workflow");
-    console.log("  slingrun test workflows/my-workflow.ts");
+    console.log("  npx slingrun init my-workflow");
+    console.log("  npx slingrun test workflows/my-workflow.ts");
+    console.log("  npx slingrun dev workflows");
   } finally {
     store.close();
   }
@@ -386,7 +421,7 @@ export default defineWorkflow({
         console.log(`  ${snippets.stdio.claudeCode}\n`);
         console.log("Cursor (.cursor/mcp.json):");
         console.log(JSON.stringify(snippets.stdio.cursorMcpJson, null, 2));
-        console.log("\nHTTP MCP (when running `slingrun serve`):");
+        console.log("\nHTTP MCP (when running `slingrun dev` or `slingrun serve`):");
         console.log(`  ${snippets.http.claudeCode}`);
       }
       return;
@@ -403,18 +438,20 @@ export default defineWorkflow({
     return;
   }
 
-  if (command === "serve") {
+  if (command === "serve" || command === "dev") {
     const target = resolveDefaultWorkflowDir(positionals[0]);
     const port = typeof flags.port === "string" ? Number.parseInt(flags.port, 10) : 4100;
     const workflows = await discoverWorkflows(target);
     const store = new SlingrunStore(dbPath);
     const running = await startSlingrunServer({ workflows, store, port });
+    const isDev = command === "dev";
 
     if (asJson) {
       console.log(
         JSON.stringify(
           {
             ok: true,
+            mode: isDev ? "dev" : "serve",
             url: running.url,
             mcpUrl: `${running.url}/mcp`,
             workflows: workflows.map((w) => ({
@@ -428,7 +465,7 @@ export default defineWorkflow({
         ),
       );
     } else {
-      console.log(`Slingrun server running at ${running.url}`);
+      console.log(`Slingrun ${isDev ? "dev (hot-reload)" : "server"} running at ${running.url}`);
       console.log(`  Studio UI:   ${running.url}/`);
       console.log(`  MCP (HTTP):  ${running.url}/mcp`);
       console.log(`  Claude Code: claude mcp add --transport http slingrun ${running.url}/mcp`);
@@ -438,13 +475,139 @@ export default defineWorkflow({
       }
     }
 
+    let watcher: ReturnType<typeof watch> | null = null;
+    if (isDev) {
+      const watchTarget = statSync(target).isDirectory() ? target : dirname(target);
+      let debounce: NodeJS.Timeout | null = null;
+      watcher = watch(watchTarget, (_event, filename) => {
+        if (filename && !filename.endsWith(".ts")) return;
+        if (debounce) clearTimeout(debounce);
+        debounce = setTimeout(async () => {
+          try {
+            const next = await discoverWorkflows(target);
+            running.reloadWorkflows(next);
+            if (!asJson) {
+              console.log(`[reload] updated ${next.length} workflow(s) at ${new Date().toLocaleTimeString()}`);
+            }
+          } catch (err) {
+            if (!asJson) {
+              console.error(
+                `[reload error] kept last valid registry: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            }
+          }
+        }, 200);
+      });
+    }
+
     const shutdown = async () => {
+      watcher?.close();
       await running.close();
       store.close();
       process.exit(0);
     };
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
+    return;
+  }
+
+  if (command === "cloud") {
+    const port = typeof flags.port === "string" ? Number.parseInt(flags.port, 10) : 4200;
+    const host = typeof flags.host === "string" ? flags.host : "127.0.0.1";
+    const dataDir = typeof flags["data-dir"] === "string" ? flags["data-dir"] : ".slingrun-cloud";
+    const publicUrl = typeof flags["public-url"] === "string" ? flags["public-url"].replace(/\/$/, "") : undefined;
+    const running = await startCloudServer({ port, host, dataDir, publicUrl });
+    console.log(`Slingrun Cloud running at ${running.url}`);
+    console.log(`  Landing:  ${running.url}/`);
+    console.log(`  Register: POST ${running.url}/v1/auth/register`);
+    console.log(`  Deploy:   POST ${running.url}/v1/deploy`);
+    const shutdown = async () => {
+      await running.close();
+      process.exit(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+    return;
+  }
+
+  if (command === "login") {
+    const url = (typeof flags.url === "string" ? flags.url : process.env.SLINGRUN_CLOUD_URL ?? "http://127.0.0.1:4200").replace(/\/$/, "");
+    const tenant = typeof flags.tenant === "string" ? flags.tenant : "";
+    let token = typeof flags.token === "string" ? flags.token : "";
+
+    if (!token) {
+      if (!tenant) {
+        throw new Error("Provide --tenant <slug> to register a new token, or --token <sr_live_...> to save an existing one.");
+      }
+      const res = await fetch(`${url}/v1/auth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tenant }),
+      });
+      const body = (await res.json()) as { ok?: boolean; token?: string; error?: string };
+      if (!res.ok || !body.token) {
+        throw new Error(body.error ?? `Registration failed (HTTP ${res.status})`);
+      }
+      token = body.token;
+    }
+
+    const cfg: CloudConfig = { url, tenant: tenant || "default", token };
+    saveCloudConfig(cfg);
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, url: cfg.url, tenant: cfg.tenant, configPath: USER_CONFIG_PATH }, null, 2));
+    } else {
+      console.log(`✓ Logged in to ${cfg.url} as tenant "${cfg.tenant}"`);
+      console.log(`  Saved credentials to ${USER_CONFIG_PATH}`);
+    }
+    return;
+  }
+
+  if (command === "deploy") {
+    const target = positionals[0] ? resolve(positionals[0]) : resolveDefaultWorkflowDir();
+    const cfg = loadCloudConfig();
+    const url = (typeof flags.url === "string" ? flags.url : cfg?.url ?? "").replace(/\/$/, "");
+    const token = typeof flags.token === "string" ? flags.token : cfg?.token ?? "";
+    if (!url || !token) {
+      throw new Error('Not authenticated. Run "slingrun login --tenant <name> --url <cloud-url>" first.');
+    }
+
+    const workflows = await discoverWorkflows(target);
+    if (workflows.length === 0) {
+      throw new Error(`No workflows found in ${target}`);
+    }
+
+    const deployed: Array<Record<string, unknown>> = [];
+    for (const wf of workflows) {
+      const source = readFileSync(wf.filePath, "utf-8");
+      const res = await fetch(`${url}/v1/deploy`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ source }),
+      });
+      const body = (await res.json()) as Record<string, unknown>;
+      if (!res.ok) {
+        throw new Error(`Failed to deploy ${wf.id}: ${String(body.error ?? res.status)}`);
+      }
+      deployed.push(body);
+    }
+
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, deployed }, null, 2));
+    } else {
+      for (const item of deployed) {
+        const webhookUrl = String(item.webhookUrl);
+        const mcpUrl = String(item.mcpUrl);
+        console.log(`✓ Deployed ${String(item.id)}`);
+        console.log(`  Webhook:     ${webhookUrl}`);
+        console.log(`  MCP:         ${mcpUrl}`);
+        if (item.cron) console.log(`  Cron:        ${String(item.cron)} (active)`);
+        console.log(`  Test now:    curl -X POST ${webhookUrl} -H "content-type: application/json" -d '{}'`);
+        console.log(`  Claude Code: claude mcp add --transport http slingrun ${mcpUrl} --header "Authorization: Bearer ${token}"`);
+      }
+    }
     return;
   }
 

@@ -102,19 +102,25 @@ export function matchesCron(expression: string, date: Date): boolean {
 export class CronScheduler {
   private timer: NodeJS.Timeout | null = null;
   private lastTickMinute = -1;
-  private readonly workflows: WorkflowMetadata[];
+  private workflows: WorkflowMetadata[];
   private readonly onTrigger: (wf: WorkflowMetadata) => void;
 
   constructor(workflows: WorkflowMetadata[], onTrigger: (wf: WorkflowMetadata) => void) {
-    this.workflows = workflows.filter((w) => Boolean(w.trigger.cron));
-    for (const wf of this.workflows) {
+    this.workflows = [];
+    this.onTrigger = onTrigger;
+    this.updateWorkflows(workflows);
+  }
+
+  updateWorkflows(workflows: WorkflowMetadata[]): void {
+    const scheduled = workflows.filter((w) => Boolean(w.trigger.cron));
+    for (const wf of scheduled) {
       if (wf.trigger.cron) validateCron(wf.trigger.cron);
     }
-    this.onTrigger = onTrigger;
+    this.workflows = scheduled;
   }
 
   start(): void {
-    if (this.timer || this.workflows.length === 0) return;
+    if (this.timer) return;
     this.timer = setInterval(() => {
       try {
         this.tick(new Date());

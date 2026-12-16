@@ -1,7 +1,9 @@
 node_modules/
+dist/
 .slingrun/
 *.db
 *.db-journal
 *.db-wal
+*.tgz
 .DS_Store
 .env

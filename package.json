@@ -1,6 +1,6 @@
 {
   "name": "slingrun",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-source deterministic workflow runtime for coders and coding agents. One file -> Webhook, Cron, and MCP tool.",
   "type": "module",
   "license": "MIT",
@@ -13,24 +13,36 @@
     "slingrun": "./bin/slingrun.mjs"
   },
   "exports": {
-    ".": "./src/sdk/index.ts",
-    "./sdk": "./src/sdk/index.ts"
+    ".": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js"
+    }
   },
   "files": [
     "bin",
-    "src",
+    "dist",
     "examples",
+    "site",
     "SKILL.md",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
     "slingrun": "node ./bin/slingrun.mjs",
     "demo": "node ./bin/slingrun.mjs demo",
+    "dev": "node ./bin/slingrun.mjs dev examples",
+    "cloud": "node ./bin/slingrun.mjs cloud",
     "test": "node --no-warnings --experimental-strip-types --test tests/slingrun.test.ts"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.15.0"
   },
   "keywords": [
     "workflows",
@@ -40,5 +52,9 @@
     "cron",
     "deterministic",
     "automation"
-  ]
+  ],
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "typescript": "^5.8.0"
+  }
 }

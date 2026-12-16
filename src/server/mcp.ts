@@ -23,6 +23,7 @@ export async function handleMcpMessage(
   body: unknown,
   byId: Map<string, WorkflowMetadata>,
   store: SlingrunStore,
+  options: { stateNamespacePrefix?: string } = {},
 ): Promise<McpResponse> {
   if (!isPlainObject(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
     return {
@@ -59,7 +60,7 @@ export async function handleMcpMessage(
         result: {
           protocolVersion: negotiated,
           capabilities: { tools: {} },
-          serverInfo: { name: "slingrun", version: "0.2.0" },
+          serverInfo: { name: "slingrun", version: "0.3.0" },
         },
       },
     };
@@ -96,9 +97,13 @@ export async function handleMcpMessage(
       };
     }
 
+    const scopedId = options.stateNamespacePrefix
+      ? `${options.stateNamespacePrefix}:${wf.id}`
+      : wf.id;
+
     const record = await executeWorkflowFile({
       filePath: wf.filePath,
-      workflowId: wf.id,
+      workflowId: scopedId,
       input: args,
       trigger: "mcp",
       timeoutMs: wf.timeoutMs,

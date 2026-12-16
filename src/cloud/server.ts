@@ -1,0 +1,421 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts";
+import type { WorkflowMetadata } from "../runtime/sandbox.ts";
+import { SlingrunStore } from "../runtime/store.ts";
+import { validateWorkflowId } from "../sdk/index.ts";
+import { CronScheduler, validateCron } from "../server/cron.ts";
+import { handleMcpMessage } from "../server/mcp.ts";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = resolve(__dirname, "../..");
+const LANDING_HTML_PATH = resolve(PROJECT_ROOT, "site/index.html");
+
+const TENANT_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
+const MAX_SOURCE_BYTES = 256 * 1024;
+
+export interface CloudServerOptions {
+  port?: number;
+  host?: string;
+  dataDir?: string;
+  publicUrl?: string;
+}
+
+export interface RunningCloudServer {
+  server: Server;
+  url: string;
+  port: number;
+  close(): Promise<void>;
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body, null, 2);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(payload),
+  });
+  res.end(payload);
+}
+
+function readBody(req: IncomingMessage, maxBytes = 512_000): Promise<string> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        rejectPromise(new Error(`Request body exceeds ${maxBytes} byte limit`));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolvePromise(Buffer.concat(chunks).toString("utf-8")));
+    req.on("error", rejectPromise);
+  });
+}
+
+function extractBearer(req: IncomingMessage): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith("Bearer ")) return null;
+  const tok = auth.slice("Bearer ".length).trim();
+  return tok.length > 0 ? tok : null;
+}
+
+export function startCloudServer(options: CloudServerOptions = {}): Promise<RunningCloudServer> {
+  const dataDir = resolve(options.dataDir ?? ".slingrun-cloud");
+  const tenantsDir = join(dataDir, "tenants");
+  mkdirSync(tenantsDir, { recursive: true });
+
+  const db = new DatabaseSync(join(dataDir, "cloud.db"));
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tenants (
+      tenant TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS deployments (
+      tenant TEXT NOT NULL,
+      workflow_id TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      metadata_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (tenant, workflow_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS waitlist (
+      email TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  const runtimeStore = new SlingrunStore(join(dataDir, "runtime.db"));
+  const landingHtml = existsSync(LANDING_HTML_PATH)
+    ? readFileSync(LANDING_HTML_PATH, "utf-8")
+    : "<h1>slingrun cloud</h1>";
+
+  function authenticate(req: IncomingMessage): string | null {
+    const token = extractBearer(req);
+    if (!token) return null;
+    const h = hashToken(token);
+    const rows = db.prepare("SELECT tenant, token_hash FROM tenants").all() as Array<{
+      tenant: string;
+      token_hash: string;
+    }>;
+    const hBuf = Buffer.from(h, "hex");
+    for (const row of rows) {
+      const rowBuf = Buffer.from(row.token_hash, "hex");
+      if (rowBuf.length === hBuf.length && timingSafeEqual(rowBuf, hBuf)) {
+        return row.tenant;
+      }
+    }
+    return null;
+  }
+
+  function listTenantWorkflows(tenant: string): WorkflowMetadata[] {
+    const rows = db
+      .prepare("SELECT metadata_json FROM deployments WHERE tenant = ? ORDER BY workflow_id ASC")
+      .all(tenant) as Array<{ metadata_json: string }>;
+    return rows.map((r) => JSON.parse(r.metadata_json) as WorkflowMetadata);
+  }
+
+  function getTenantWorkflow(tenant: string, workflowId: string): WorkflowMetadata | null {
+    const row = db
+      .prepare("SELECT metadata_json FROM deployments WHERE tenant = ? AND workflow_id = ?")
+      .get(tenant, workflowId) as { metadata_json: string } | undefined;
+    return row ? (JSON.parse(row.metadata_json) as WorkflowMetadata) : null;
+  }
+
+  function listAllScheduledWorkflows(): WorkflowMetadata[] {
+    const rows = db
+      .prepare("SELECT tenant, metadata_json FROM deployments")
+      .all() as Array<{ tenant: string; metadata_json: string }>;
+    return rows.map((r) => {
+      const meta = JSON.parse(r.metadata_json) as WorkflowMetadata;
+      return { ...meta, id: `${r.tenant}:${meta.id}` };
+    });
+  }
+
+  const cron = new CronScheduler(listAllScheduledWorkflows(), (wf) => {
+    void executeWorkflowFile({
+      filePath: wf.filePath,
+      workflowId: wf.id,
+      input: wf.trigger.defaultInput ?? {},
+      trigger: "cron",
+      timeoutMs: wf.timeoutMs,
+      store: runtimeStore,
+    });
+  });
+
+  const bindHost = options.host ?? "127.0.0.1";
+  const isLoopbackHost = bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1";
+  let baseUrl = options.publicUrl ?? "";
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+      const path = url.pathname;
+      const effectiveBase = baseUrl || `http://${req.headers.host ?? "127.0.0.1"}`;
+
+      if (req.method === "GET" && path === "/") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(landingHtml);
+        return;
+      }
+
+      if (req.method === "GET" && path === "/health") {
+        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.3.0" });
+        return;
+      }
+
+      if (req.method === "POST" && path === "/v1/waitlist") {
+        const raw = await readBody(req, 16_384);
+        const parsed = JSON.parse(raw || "{}") as { email?: string };
+        const email = String(parsed.email ?? "").trim().toLowerCase();
+        if (!email.includes("@") || email.length < 5 || email.length > 200) {
+          sendJson(res, 400, { error: "Valid email is required" });
+          return;
+        }
+        db.prepare("INSERT OR IGNORE INTO waitlist (email, created_at) VALUES (?, ?)").run(
+          email,
+          new Date().toISOString(),
+        );
+        sendJson(res, 201, { ok: true, email });
+        return;
+      }
+
+      if (req.method === "POST" && path === "/v1/auth/register") {
+        const requiredSecret = process.env.SLINGRUN_CLOUD_SIGNUP_SECRET;
+        if (!isLoopbackHost && !requiredSecret) {
+          sendJson(res, 403, {
+            error: "Open registration is disabled on non-loopback hosts. Set SLINGRUN_CLOUD_SIGNUP_SECRET.",
+          });
+          return;
+        }
+        if (requiredSecret && req.headers["x-signup-secret"] !== requiredSecret) {
+          sendJson(res, 403, { error: "Invalid signup secret" });
+          return;
+        }
+        const raw = await readBody(req, 16_384);
+        const parsed = JSON.parse(raw || "{}") as { tenant?: string };
+        const tenant = String(parsed.tenant ?? "").trim().toLowerCase();
+        if (!TENANT_PATTERN.test(tenant)) {
+          sendJson(res, 400, {
+            error: "Invalid tenant slug. Use 2-32 lowercase letters, digits, or hyphens.",
+          });
+          return;
+        }
+        const existing = db.prepare("SELECT tenant FROM tenants WHERE tenant = ?").get(tenant);
+        if (existing) {
+          sendJson(res, 409, { error: `Tenant "${tenant}" already exists` });
+          return;
+        }
+        const token = `sr_live_${randomBytes(24).toString("hex")}`;
+        db.prepare("INSERT INTO tenants (tenant, token_hash, created_at) VALUES (?, ?, ?)").run(
+          tenant,
+          hashToken(token),
+          new Date().toISOString(),
+        );
+        sendJson(res, 201, { ok: true, tenant, token });
+        return;
+      }
+
+      if (req.method === "GET" && path === "/v1/workflows") {
+        const tenant = authenticate(req);
+        if (!tenant) {
+          sendJson(res, 401, { error: "Unauthorized" });
+          return;
+        }
+        const workflows = listTenantWorkflows(tenant).map(({ filePath: _fp, ...pub }) => ({
+          ...pub,
+          webhookUrl: `${effectiveBase}/t/${tenant}/run/${pub.id}`,
+          mcpUrl: `${effectiveBase}/t/${tenant}/mcp`,
+        }));
+        sendJson(res, 200, { ok: true, tenant, workflows });
+        return;
+      }
+
+      if (req.method === "POST" && path === "/v1/deploy") {
+        const tenant = authenticate(req);
+        if (!tenant) {
+          sendJson(res, 401, { error: "Unauthorized. Run `slingrun login` first." });
+          return;
+        }
+        const raw = await readBody(req, MAX_SOURCE_BYTES + 16_384);
+        const body = JSON.parse(raw || "{}") as { source?: string };
+        if (typeof body.source !== "string" || body.source.trim().length === 0) {
+          sendJson(res, 400, { error: "Missing workflow TypeScript source" });
+          return;
+        }
+        if (Buffer.byteLength(body.source, "utf-8") > MAX_SOURCE_BYTES) {
+          sendJson(res, 413, { error: `Workflow source exceeds ${MAX_SOURCE_BYTES} bytes` });
+          return;
+        }
+
+        const tenantDir = join(tenantsDir, tenant);
+        mkdirSync(tenantDir, { recursive: true });
+        const stagingPath = join(tenantDir, `_staging_${randomBytes(6).toString("hex")}.ts`);
+        writeFileSync(stagingPath, body.source, "utf-8");
+
+        let meta: WorkflowMetadata;
+        try {
+          meta = await inspectWorkflowFile(stagingPath);
+          validateWorkflowId(meta.id);
+          if (meta.trigger.cron) validateCron(meta.trigger.cron);
+        } catch (err) {
+          sendJson(res, 422, {
+            error: `Workflow validation failed: ${err instanceof Error ? err.message : String(err)}`,
+          });
+          return;
+        } finally {
+          rmSync(stagingPath, { force: true });
+        }
+
+        const finalPath = join(tenantDir, `${meta.id}.ts`);
+        writeFileSync(finalPath, body.source, "utf-8");
+        const storedMeta: WorkflowMetadata = { ...meta, filePath: finalPath };
+
+        db.prepare(
+          `INSERT INTO deployments (tenant, workflow_id, file_path, metadata_json, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(tenant, workflow_id)
+           DO UPDATE SET file_path = excluded.file_path, metadata_json = excluded.metadata_json, updated_at = excluded.updated_at`,
+        ).run(tenant, meta.id, finalPath, JSON.stringify(storedMeta), new Date().toISOString());
+
+        cron.updateWorkflows(listAllScheduledWorkflows());
+
+        sendJson(res, 200, {
+          ok: true,
+          tenant,
+          id: meta.id,
+          description: meta.description,
+          webhookUrl: `${effectiveBase}/t/${tenant}/run/${meta.id}`,
+          mcpUrl: `${effectiveBase}/t/${tenant}/mcp`,
+          cron: meta.trigger.cron ?? null,
+        });
+        return;
+      }
+
+      // Per-tenant Remote MCP endpoint: POST /t/:tenant/mcp
+      const mcpMatch = path.match(/^\/t\/([a-z0-9-]+)\/mcp$/);
+      if (mcpMatch) {
+        if (req.method !== "POST") {
+          res.writeHead(405, { allow: "POST" });
+          res.end();
+          return;
+        }
+        const tenant = authenticate(req);
+        if (!tenant || tenant !== mcpMatch[1]) {
+          sendJson(res, 401, { error: "Unauthorized for this tenant MCP endpoint" });
+          return;
+        }
+        const raw = await readBody(req);
+        let rpcBody: unknown;
+        try {
+          rpcBody = raw.trim() ? JSON.parse(raw) : null;
+        } catch {
+          sendJson(res, 400, {
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32700, message: "Parse error: invalid JSON" },
+          });
+          return;
+        }
+
+        const wfs = listTenantWorkflows(tenant);
+        const byId = new Map(wfs.map((wf) => [wf.id, wf]));
+        const { status, payload } = await handleMcpMessage(rpcBody, byId, runtimeStore, {
+          stateNamespacePrefix: tenant,
+        });
+        if (payload === null) {
+          res.writeHead(status);
+          res.end();
+        } else {
+          sendJson(res, status, payload);
+        }
+        return;
+      }
+
+      // Per-tenant Webhook endpoint: POST /t/:tenant/run/:id
+      const runMatch = path.match(/^\/t\/([a-z0-9-]+)\/run\/([a-z0-9_-]+)$/);
+      if (runMatch && req.method === "POST") {
+        const [, tenant, workflowId] = runMatch;
+        const wf = getTenantWorkflow(tenant, workflowId);
+        if (!wf || wf.trigger.webhook === false) {
+          sendJson(res, 404, { error: `Workflow "${workflowId}" not found for tenant "${tenant}"` });
+          return;
+        }
+        const raw = await readBody(req);
+        let input: unknown;
+        try {
+          input = raw.trim() ? JSON.parse(raw) : (wf.trigger.defaultInput ?? {});
+        } catch {
+          sendJson(res, 400, { error: "Invalid JSON request body" });
+          return;
+        }
+        const dryRun = url.searchParams.get("dryRun") === "true";
+        const record = await executeWorkflowFile({
+          filePath: wf.filePath,
+          workflowId: `${tenant}:${wf.id}`,
+          input,
+          dryRun,
+          trigger: "webhook",
+          timeoutMs: wf.timeoutMs,
+          store: runtimeStore,
+        });
+        const authedTenant = authenticate(req);
+        if (authedTenant === tenant) {
+          sendJson(res, record.status === "ok" ? 200 : 422, { ...record, workflowId: wf.id, tenant });
+        } else {
+          sendJson(res, record.status === "ok" ? 200 : 422, {
+            id: record.id,
+            tenant,
+            workflowId: wf.id,
+            status: record.status,
+            output: record.output,
+            error: record.error,
+            durationMs: record.durationMs,
+          });
+        }
+        return;
+      }
+
+      sendJson(res, 404, { error: `Route not found: ${req.method} ${path}` });
+    } catch (err) {
+      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    const port = options.port ?? 4200;
+    const host = options.host ?? "127.0.0.1";
+    server.on("error", rejectPromise);
+    server.listen(port, host, () => {
+      cron.start();
+      const addr = server.address();
+      const boundPort = typeof addr === "object" && addr ? addr.port : port;
+      baseUrl = options.publicUrl ?? `http://${host}:${boundPort}`;
+      resolvePromise({
+        server,
+        port: boundPort,
+        url: baseUrl,
+        async close() {
+          cron.stop();
+          await new Promise<void>((res, rej) => server.close((e) => (e ? rej(e) : res())));
+          runtimeStore.close();
+          db.close();
+        },
+      });
+    });
+  });
+}

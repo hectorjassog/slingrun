@@ -1,18 +1,21 @@
 import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JsonSchema, WorkflowTrigger } from "../sdk/index.ts";
+import { assertSafeHttpUrl, runBrowserHtml, runBrowserScrape } from "./browser.ts";
 import type { EffectRecord, LogEntry, RunRecord, SlingrunStore } from "./store.ts";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const SELF_PATH = fileURLToPath(import.meta.url);
+const __dirname = dirname(SELF_PATH);
+const IS_COMPILED = SELF_PATH.endsWith(".js");
+const CODE_ROOT = realpathSync(resolve(__dirname, ".."));
 const PROJECT_ROOT = realpathSync(resolve(__dirname, "../.."));
-const SDK_DIR = resolve(PROJECT_ROOT, "src/sdk");
-const RUNTIME_DIR = resolve(PROJECT_ROOT, "src/runtime");
+const SDK_DIR = resolve(CODE_ROOT, "sdk");
+const RUNTIME_DIR = resolve(CODE_ROOT, "runtime");
 const PACKAGE_JSON = resolve(PROJECT_ROOT, "package.json");
-const WORKER_PATH = resolve(__dirname, "./worker.ts");
+const WORKER_PATH = resolve(__dirname, IS_COMPILED ? "./worker.js" : "./worker.ts");
 
 const MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
@@ -36,10 +39,6 @@ export interface ExecuteOptions {
   store?: SlingrunStore;
 }
 
-/**
- * Narrow filesystem read allowlist: only SDK, runtime worker, package.json (for self-ref import),
- * and the specific workflow directory. Excludes .env, .git, and .slingrun/state.db.
- */
 function buildSandboxArgs(workflowFilePath: string): string[] {
   const wfDir = realpathSync(dirname(resolve(workflowFilePath)));
   const allowedReads = Array.from(new Set([SDK_DIR, RUNTIME_DIR, PACKAGE_JSON, wfDir]));
@@ -57,27 +56,6 @@ function minimalEnv(): Record<string, string> {
     NODE_ENV: "sandbox",
     ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
   };
-}
-
-function isBlockedHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0") {
-    return true;
-  }
-  const ipVersion = isIP(host);
-  if (ipVersion === 4) {
-    const parts = host.split(".").map((p) => Number.parseInt(p, 10));
-    if (parts[0] === 127 || parts[0] === 10 || parts[0] === 0) return true;
-    if (parts[0] === 169 && parts[1] === 254) return true;
-    if (parts[0] === 192 && parts[1] === 168) return true;
-    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
-  }
-  if (ipVersion === 6) {
-    if (host === "::1" || host === "::" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80")) {
-      return true;
-    }
-  }
-  return false;
 }
 
 export function inspectWorkflowFile(filePath: string): Promise<WorkflowMetadata> {
@@ -146,10 +124,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
   const effects: EffectRecord[] = [];
   const abortController = new AbortController();
 
-  // Host-owned workflow identity (never let worker IPC choose another workflow's namespace)
   const boundWorkflowId = options.workflowId ?? absPath;
-
-  // Per-run read-your-writes KV overlay for dryRun mode (symbol marks deleted keys)
   const DELETED = Symbol("deleted");
   const dryRunOverlay = new Map<string, unknown | typeof DELETED>();
 
@@ -348,24 +323,60 @@ async function handleRpc(
       return { ok: true };
     }
     case "email.send": {
-      const message = params.message as { to: string; subject: string; text: string };
-      const emailId = `msg_${randomUUID().slice(0, 10)}`;
+      const message = params.message as { to: string; subject: string; text: string; html?: string };
+      const fallbackId = `msg_${randomUUID().slice(0, 10)}`;
       if (ctx.dryRun) {
         ctx.effects.push({
           type: "email.send",
           status: "suppressed",
-          detail: { id: emailId, to: message.to, subject: message.subject },
+          detail: { id: fallbackId, to: message.to, subject: message.subject },
         });
         ctx.logs.push({
           ts: new Date().toISOString(),
           level: "info",
           message: `[dry-run] email suppressed -> to=${message.to} subject="${message.subject}"`,
         });
-        return { status: "suppressed", delivered: false, dryRun: true, id: emailId };
+        return { status: "suppressed", delivered: false, provider: "dry-run", dryRun: true, id: fallbackId };
+      }
+
+      const resendKey = process.env.RESEND_API_KEY;
+      if (resendKey) {
+        const from = process.env.SLINGRUN_EMAIL_FROM ?? "Slingrun <onboarding@resend.dev>";
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${resendKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            from,
+            to: [message.to],
+            subject: message.subject,
+            text: message.text,
+            ...(message.html ? { html: message.html } : {}),
+          }),
+          signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(10_000)]),
+        });
+        const body = (await res.json()) as { id?: string; message?: string };
+        if (!res.ok) {
+          throw new Error(`Resend API error (${res.status}): ${body.message ?? "unknown"}`);
+        }
+        const id = body.id ?? fallbackId;
+        ctx.effects.push({
+          type: "email.send",
+          status: "applied",
+          detail: { id, provider: "resend", to: message.to, subject: message.subject },
+        });
+        ctx.logs.push({
+          ts: new Date().toISOString(),
+          level: "info",
+          message: `[resend] email sent -> to=${message.to} id=${id}`,
+        });
+        return { status: "sent", delivered: true, provider: "resend", dryRun: false, id };
       }
 
       ctx.store?.recordOutbox({
-        id: emailId,
+        id: fallbackId,
         workflowId: ctx.workflowId,
         to: message.to,
         subject: message.subject,
@@ -375,25 +386,39 @@ async function handleRpc(
       ctx.effects.push({
         type: "email.send",
         status: "simulated",
-        detail: { id: emailId, to: message.to, subject: message.subject },
+        detail: { id: fallbackId, provider: "local-outbox", to: message.to, subject: message.subject },
       });
       ctx.logs.push({
         ts: new Date().toISOString(),
         level: "info",
-        message: `[local-outbox] email simulated (no SMTP provider configured) -> to=${message.to} subject="${message.subject}"`,
+        message: `[local-outbox] email simulated (set RESEND_API_KEY to send live) -> to=${message.to}`,
       });
-      return { status: "simulated", delivered: false, dryRun: false, id: emailId };
+      return { status: "simulated", delivered: false, provider: "local-outbox", dryRun: false, id: fallbackId };
+    }
+    case "browser.scrape": {
+      const url = String(params.url);
+      const selectors = (params.selectors ?? {}) as Record<string, string>;
+      const res = await runBrowserScrape(url, selectors, ctx.signal);
+      ctx.effects.push({
+        type: "http.fetch",
+        status: "applied",
+        detail: { kind: "browser.scrape", engine: res.engine, url, status: res.status },
+      });
+      return res;
+    }
+    case "browser.html": {
+      const url = String(params.url);
+      const res = await runBrowserHtml(url, ctx.signal);
+      ctx.effects.push({
+        type: "http.fetch",
+        status: "applied",
+        detail: { kind: "browser.html", engine: res.engine, url, status: res.status },
+      });
+      return res;
     }
     case "http.fetch": {
       const url = String(params.url);
-      const parsed = new URL(url);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new Error(`Disallowed URL protocol: ${parsed.protocol}`);
-      }
-      if (isBlockedHost(parsed.hostname)) {
-        ctx.effects.push({ type: "http.fetch", status: "blocked", detail: { url } });
-        throw new Error(`Blocked outbound request to private/loopback host: ${parsed.hostname}`);
-      }
+      assertSafeHttpUrl(url);
       const init = (params.init ?? {}) as {
         method?: string;
         headers?: Record<string, string>;

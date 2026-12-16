@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { startCloudServer } from "../src/cloud/server.ts";
+import { extractBySelector } from "../src/runtime/browser.ts";
 import { discoverWorkflows } from "../src/runtime/loader.ts";
 import { executeWorkflowFile } from "../src/runtime/sandbox.ts";
 import { SlingrunStore } from "../src/runtime/store.ts";
@@ -335,6 +337,106 @@ describe("CLI Time-to-Value Flows", () => {
       assert.equal(errObj.ok, false);
       assert.ok(errObj.error.message.length > 0);
     } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Browser Selector Primitive", () => {
+  it("extracts text by tag, id, class, and attribute selectors", () => {
+    const html = `
+      <html>
+        <head><title>Slingrun Pricing</title></head>
+        <body>
+          <h1 id="hero">Fractional Servers</h1>
+          <div class="pricing-pro">$19 / mo</div>
+          <span data-plan="enterprise">Custom</span>
+        </body>
+      </html>
+    `;
+    assert.equal(extractBySelector(html, "title"), "Slingrun Pricing");
+    assert.equal(extractBySelector(html, "#hero"), "Fractional Servers");
+    assert.equal(extractBySelector(html, ".pricing-pro"), "$19 / mo");
+    assert.equal(extractBySelector(html, '[data-plan="enterprise"]'), "Custom");
+  });
+});
+
+describe("Slingrun Cloud MVP", () => {
+  it("registers tenant, deploys workflow, executes remote webhook & remote MCP, and records waitlist", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "slingrun-cloud-"));
+    const cloud = await startCloudServer({ port: 0, dataDir: tmp });
+    try {
+      // 1. Landing page served at /
+      const home = await fetch(`${cloud.url}/`);
+      assert.equal(home.status, 200);
+      const html = await home.text();
+      assert.match(html, /slingrun/i);
+
+      // 2. Waitlist registration
+      const wl = await fetch(`${cloud.url}/v1/waitlist`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "founder@slingrun.com" }),
+      });
+      assert.equal(wl.status, 201);
+
+      // 3. Tenant registration
+      const reg = await fetch(`${cloud.url}/v1/auth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tenant: "acme" }),
+      });
+      assert.equal(reg.status, 201);
+      const { token } = (await reg.json()) as { token: string };
+      assert.ok(token.startsWith("sr_live_"));
+
+      // 4. Deploy workflow source
+      const source = `
+        import { defineWorkflow, s } from "slingrun";
+        export default defineWorkflow({
+          id: "double-num",
+          description: "Doubles a positive number",
+          input: s.object({ n: s.number().positive() }),
+          output: s.object({ doubled: s.number() }),
+          run({ input }) {
+            return { doubled: input.n * 2 };
+          },
+        });
+      `;
+      const dep = await fetch(`${cloud.url}/v1/deploy`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ source }),
+      });
+      assert.equal(dep.status, 200);
+      const depJson = (await dep.json()) as { webhookUrl: string; mcpUrl: string };
+
+      // 5. Execute deployed webhook
+      const hook = await fetch(depJson.webhookUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ n: 21 }),
+      });
+      assert.equal(hook.status, 200);
+      const hookJson = (await hook.json()) as { output: { doubled: number } };
+      assert.equal(hookJson.output.doubled, 42);
+
+      // 6. Execute deployed Remote MCP tool
+      const mcp = await fetch(depJson.mcpUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9,
+          method: "tools/call",
+          params: { name: "double-num", arguments: { n: 15 } },
+        }),
+      });
+      assert.equal(mcp.status, 200);
+      const mcpJson = (await mcp.json()) as { result: { structuredContent: { doubled: number } } };
+      assert.equal(mcpJson.result.structuredContent.doubled, 30);
+    } finally {
+      await cloud.close();
       rmSync(tmp, { recursive: true, force: true });
     }
   });

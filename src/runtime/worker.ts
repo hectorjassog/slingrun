@@ -1,11 +1,13 @@
 import { registerHooks } from "node:module";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SchemaValidationError } from "../sdk/index.ts";
 import type { EmailSendResult, WorkflowContext, WorkflowDefinition } from "../sdk/index.ts";
 
 // Allow any workflow file anywhere on disk to `import { defineWorkflow, s } from "slingrun"`
-// with zero local node_modules or relative paths.
-const SDK_ENTRY_URL = new URL("../sdk/index.ts", import.meta.url).href;
+// whether running from compiled dist/ or raw src/.
+const SELF_EXT = fileURLToPath(import.meta.url).endsWith(".js") ? ".js" : ".ts";
+const SDK_ENTRY_URL = new URL(`../sdk/index${SELF_EXT}`, import.meta.url).href;
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "slingrun" || specifier === "slingrun/sdk") {
@@ -57,6 +59,12 @@ function callHost(method: string, params: Record<string, unknown>): Promise<unkn
     process.send({ type: "rpc_request", rpcId, method, params });
   });
 }
+
+// Force user workflows to go through host-mediated ctx.http / ctx.browser
+// rather than bypassing SSRF/size limits via direct global fetch/WebSocket.
+const g = globalThis as Record<string, unknown>;
+delete g.fetch;
+delete g.WebSocket;
 
 async function loadWorkflow(filePath: string): Promise<WorkflowDefinition> {
   const mod = (await import(pathToFileURL(filePath).href)) as { default?: WorkflowDefinition };
@@ -136,6 +144,29 @@ process.on("message", async (msg: HostCommand | RpcResponse) => {
         email: {
           async send(message) {
             return (await callHost("email.send", { message })) as EmailSendResult;
+          },
+        },
+        browser: {
+          async text(url, selector) {
+            const res = (await callHost("browser.scrape", {
+              url,
+              selectors: { value: selector },
+            })) as { data: { value: string | null }; engine: "playwright" | "fetch-lite"; status: number };
+            return { text: res.data.value ?? null, engine: res.engine, status: res.status };
+          },
+          async scrape(url, selectors) {
+            return (await callHost("browser.scrape", { url, selectors })) as {
+              data: Record<string, string | null>;
+              engine: "playwright" | "fetch-lite";
+              status: number;
+            };
+          },
+          async html(url) {
+            return (await callHost("browser.html", { url })) as {
+              html: string;
+              engine: "playwright" | "fetch-lite";
+              status: number;
+            };
           },
         },
         http: {

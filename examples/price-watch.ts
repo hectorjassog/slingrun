@@ -1,56 +1,59 @@
-import { defineWorkflow, s } from "../src/sdk/index.ts";
+import { defineWorkflow, s } from "slingrun";
 
 export default defineWorkflow({
   id: "price-watch",
   description:
-    "Fetches a web page, extracts a price or pattern, diffs against persisted state, and alerts via email only when it changes.",
+    "Scrapes a CSS selector from a web page via ctx.browser, diffs against persisted state, and sends an email alert only when it changes.",
   trigger: {
     cron: "0 9 * * 1",
     webhook: true,
     mcp: true,
     defaultInput: {
       url: "https://example.com",
-      pattern: "<title>(.*?)</title>",
+      selector: "h1",
       notifyEmail: "alerts@slingrun.com",
     },
   },
   input: s.object({
     url: s.string().url().describe("Target URL to monitor"),
-    pattern: s.string().describe("Regex with one capture group to extract the watched value"),
-    notifyEmail: s.string().describe("Email address to notify on change"),
+    selector: s.string().min(1).describe("CSS selector to extract (e.g. 'h1', '.pricing-pro', '#price')"),
+    notifyEmail: s.string().min(3).describe("Email address to notify on change"),
   }),
-  async run({ input, state, http, email, log }) {
-    const res = await http.fetch(input.url);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} fetching ${input.url}`);
+  async run({ input, state, browser, email, log }) {
+    const page = await browser.text(input.url, input.selector);
+    if (!page.text) {
+      throw new Error(`Selector "${input.selector}" matched no text on ${input.url}`);
     }
 
-    const match = res.text.match(new RegExp(input.pattern, "i"));
-    const currentValue = match?.[1]?.trim() ?? null;
-    if (!currentValue) {
-      throw new Error(`Pattern "${input.pattern}" did not match response from ${input.url}`);
-    }
-
-    const stateKey = `last:${input.url}`;
+    const stateKey = `last:${input.url}:${input.selector}`;
     const previousValue = await state.get<string>(stateKey);
-    const changed = previousValue !== null && previousValue !== currentValue;
+    const changed = previousValue !== null && previousValue !== page.text;
 
-    await state.set(stateKey, currentValue);
-    log("Checked target page", { url: input.url, previousValue, currentValue, changed });
+    await state.set(stateKey, page.text);
+    log("Scraped target selector", {
+      url: input.url,
+      selector: input.selector,
+      engine: page.engine,
+      previousValue,
+      currentValue: page.text,
+      changed,
+    });
 
     let notification = null;
     if (changed) {
       notification = await email.send({
         to: input.notifyEmail,
         subject: `[Slingrun] Change detected on ${input.url}`,
-        text: `Previous: ${previousValue}\nCurrent: ${currentValue}`,
+        text: `Selector: ${input.selector}\nPrevious: ${previousValue}\nCurrent: ${page.text}`,
       });
     }
 
     return {
       url: input.url,
+      selector: input.selector,
+      engine: page.engine,
       previousValue,
-      currentValue,
+      currentValue: page.text,
       changed,
       notification,
     };

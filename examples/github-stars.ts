@@ -1,4 +1,4 @@
-import { defineWorkflow, s } from "../src/sdk/index.ts";
+import { defineWorkflow, s } from "slingrun";
 
 export default defineWorkflow({
   id: "github-stars",
