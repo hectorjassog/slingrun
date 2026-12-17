@@ -401,6 +401,19 @@ describe("Slingrun Cloud MVP", () => {
       const headHome = await fetch(`${cloud.url}/`, { method: "HEAD" });
       assert.equal(headHome.status, 200);
 
+      // 1a. SEO pages, robots.txt, and sitemap.xml
+      const robots = await fetch(`${cloud.url}/robots.txt`);
+      assert.equal(robots.status, 200);
+      assert.match(await robots.text(), /sitemap\.xml/);
+
+      const sitemap = await fetch(`${cloud.url}/sitemap.xml`);
+      assert.equal(sitemap.status, 200);
+      assert.match(await sitemap.text(), /stop-burning-ai-tokens-on-cron/);
+
+      const guide = await fetch(`${cloud.url}/guides/deploy-remote-mcp-server`);
+      assert.equal(guide.status, 200);
+      assert.match(await guide.text(), /rel="canonical"/);
+
       // 1b. Live hero demo runner endpoint
       const demoRun = await fetch(`${cloud.url}/v1/demo/run`, {
         method: "POST",

@@ -12,6 +12,7 @@ import { SlingrunStore } from "../runtime/store.ts";
 import { validateWorkflowId } from "../sdk/index.ts";
 import { CronScheduler, validateCron } from "../server/cron.ts";
 import { handleMcpMessage } from "../server/mcp.ts";
+import { getSeoPageHtml, renderRobotsTxt, renderSitemapXml } from "./pages.ts";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const __dirname = dirname(SELF_PATH);
@@ -202,6 +203,38 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
         });
         res.end(req.method === "HEAD" ? undefined : landingHtml);
         return;
+      }
+
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/robots.txt") {
+        const txt = renderRobotsTxt();
+        res.writeHead(200, {
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": Buffer.byteLength(txt),
+        });
+        res.end(req.method === "HEAD" ? undefined : txt);
+        return;
+      }
+
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/sitemap.xml") {
+        const xml = renderSitemapXml();
+        res.writeHead(200, {
+          "content-type": "application/xml; charset=utf-8",
+          "content-length": Buffer.byteLength(xml),
+        });
+        res.end(req.method === "HEAD" ? undefined : xml);
+        return;
+      }
+
+      if (req.method === "GET" || req.method === "HEAD") {
+        const seoHtml = getSeoPageHtml(path);
+        if (seoHtml) {
+          res.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+            "content-length": Buffer.byteLength(seoHtml),
+          });
+          res.end(req.method === "HEAD" ? undefined : seoHtml);
+          return;
+        }
       }
 
       if (req.method === "GET" && path === "/health") {
