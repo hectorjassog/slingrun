@@ -10,9 +10,12 @@ import { validateWorkflowId } from "../sdk/index.ts";
 import { startSlingrunServer } from "../server/http.ts";
 import { handleMcpMessage, startMcpStdioServer } from "../server/mcp.ts";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const SELF_PATH = fileURLToPath(import.meta.url);
+const __dirname = dirname(SELF_PATH);
+const IS_COMPILED = SELF_PATH.endsWith(".js");
 const PROJECT_ROOT = resolve(__dirname, "../..");
 const BIN_PATH = resolve(PROJECT_ROOT, "bin/slingrun.mjs");
+const DEMO_WORKFLOW_PATH = resolve(__dirname, IS_COMPILED ? "./demo-workflow.js" : "./demo-workflow.ts");
 const USER_CONFIG_PATH = join(homedir(), ".slingrun", "config.json");
 
 interface ParsedArgs {
@@ -135,7 +138,7 @@ function buildMcpConfigSnippets(dir: string) {
 }
 
 async function runDemo(asJson: boolean): Promise<void> {
-  const demoFile = resolve(PROJECT_ROOT, "examples/calc-metrics.ts");
+  const demoFile = DEMO_WORKFLOW_PATH;
   const meta = await inspectWorkflowFile(demoFile);
   const store = new SlingrunStore(":memory:");
   try {

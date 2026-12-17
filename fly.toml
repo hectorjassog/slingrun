@@ -1,0 +1,26 @@
+app = "slingrun-cloud"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "4200"
+  SLINGRUN_DATA_DIR = "/data"
+  SLINGRUN_PUBLIC_URL = "https://slingrun.com"
+
+[http_service]
+  internal_port = 4200
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[mounts]]
+  source = "slingrun_data"
+  destination = "/data"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1

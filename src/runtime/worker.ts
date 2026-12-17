@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SchemaValidationError } from "../sdk/index.ts";
 import type { EmailSendResult, WorkflowContext, WorkflowDefinition } from "../sdk/index.ts";
 
 // Allow any workflow file anywhere on disk to `import { defineWorkflow, s } from "slingrun"`
-// whether running from compiled dist/ or raw src/.
+// whether running from compiled dist/ or raw src/, and even inside CommonJS projects (`npm init -y`).
 const SELF_EXT = fileURLToPath(import.meta.url).endsWith(".js") ? ".js" : ".ts";
 const SDK_ENTRY_URL = new URL(`../sdk/index${SELF_EXT}`, import.meta.url).href;
 
@@ -14,6 +15,16 @@ registerHooks({
       return { url: SDK_ENTRY_URL, shortCircuit: true };
     }
     return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.startsWith("file://") && url.endsWith(".ts") && !url.includes("/node_modules/")) {
+      return {
+        format: "module-typescript",
+        shortCircuit: true,
+        source: readFileSync(fileURLToPath(url), "utf-8"),
+      };
+    }
+    return nextLoad(url, context);
   },
 });
 

@@ -375,43 +375,62 @@
 
     <section id="compare">
       <div class="sec-head">// why slingrun</div>
-      <h2>Built for code and coding agents, not glue or GUIs.</h2>
+      <h2>Not a web-app host. Not raw compute. Fractional servers for background code.</h2>
       <table>
         <thead>
           <tr>
             <th>Platform</th>
-            <th>Authoring</th>
-            <th>Setup Overhead</th>
+            <th>Built For</th>
+            <th>The Monday 9am Scraper + MCP Test</th>
             <th>MCP Tool Exposure</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td class="mono">AWS Lambda / CF Workers</td>
-            <td>Code</td>
-            <td>IAM, EventBridge, KV, SES, Browser container</td>
+            <td class="mono">AWS Lambda</td>
+            <td>Raw serverless compute</td>
+            <td>IAM, EventBridge, DynamoDB, SES, ECS Playwright container</td>
+            <td>Manual</td>
+          </tr>
+          <tr>
+            <td class="mono">Vercel</td>
+            <td>Full web apps &amp; frontends</td>
+            <td>Requires full repo/app, external KV, external browser, bundle caps</td>
             <td>Manual</td>
           </tr>
           <tr>
             <td class="mono">n8n / Zapier</td>
-            <td>Drag-and-drop GUI</td>
-            <td>Visual node graphs, hostile to Git &amp; agents</td>
+            <td>Drag-and-drop GUI ops</td>
+            <td>Visual node graphs — awkward for Git, diffs &amp; coding agents</td>
             <td>Add-on</td>
           </tr>
           <tr>
             <td class="mono">Running an LLM Agent</td>
-            <td>Prompt</td>
-            <td>Slow (10–30s), expensive, non-deterministic</td>
+            <td>Open-ended reasoning</td>
+            <td>Slow (10–30s), burns tokens every run, non-deterministic</td>
             <td>N/A</td>
           </tr>
           <tr class="highlight">
             <td class="mono c-green">slingrun</td>
-            <td class="c-white">1 TypeScript file in Git</td>
-            <td class="c-white">Zero — Cron, KV, Browser, Email included</td>
+            <td class="c-white">Automations, micro-backends &amp; agent tools</td>
+            <td class="c-white">1 TypeScript file — Cron, KV, Browser &amp; Email built in</td>
             <td class="c-green">Automatic (stdio + HTTP)</td>
           </tr>
         </tbody>
       </table>
+
+      <div class="grid-3" style="grid-template-columns:1fr 1fr;margin-top:18px;">
+        <div class="cell">
+          <div class="cell-tag">// USE SLINGRUN FOR</div>
+          <h3>Orphan scripts, micro-backends &amp; MCP tools</h3>
+          <p>Price/HN monitors, scheduled reports, webhook lead intake for personal tools, and zero-hallucination MCP tools deployed straight from Cursor or Claude Code.</p>
+        </div>
+        <div class="cell">
+          <div class="cell-tag" style="color:var(--amber);">// DON'T USE SLINGRUN FOR</div>
+          <h3>Full web apps or heavy ML/video jobs</h3>
+          <p>Keep Next.js/React frontends on Vercel or Cloudflare Pages, corporate microservices on AWS/Cloud Run, and GPU jobs on Modal. We stay ruthlessly focused on deterministic workflows.</p>
+        </div>
+      </div>
     </section>
 
     <section id="cloud" style="border-bottom:none;">
