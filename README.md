@@ -74,4 +74,4 @@ npm run build && npm run typecheck && npm test
 
 ## License
 
-MIT
+Fair Source — [FSL-1.1-Apache-2.0](./LICENSE) (free to use, modify, and self-host; non-competing hosted service restriction; converts to Apache 2.0 after 2 years).

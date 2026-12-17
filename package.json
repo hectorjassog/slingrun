@@ -3,7 +3,7 @@
   "version": "0.5.0",
   "description": "Open-source deterministic workflow runtime for coders and coding agents. One file -> Webhook, Cron, and MCP tool.",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://slingrun.com",
   "repository": {
     "type": "git",
