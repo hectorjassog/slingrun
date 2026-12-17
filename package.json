@@ -7,10 +7,10 @@
   "homepage": "https://slingrun.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/hectorjassog/slingrun.git"
+    "url": "git+https://github.com/hectorjassog/slingrun.git"
   },
   "bin": {
-    "slingrun": "./bin/slingrun.mjs"
+    "slingrun": "bin/slingrun.mjs"
   },
   "exports": {
     ".": {
