@@ -476,6 +476,24 @@ describe("Slingrun Cloud MVP", () => {
       assert.equal(mcp.status, 200);
       const mcpJson = (await mcp.json()) as { result: { structuredContent: { doubled: number } } };
       assert.equal(mcpJson.result.structuredContent.doubled, 30);
+
+      // 7. Instant zero-friction free-tier provisioning + scoped Cloud secrets
+      const instant = await fetch(`${cloud.url}/v1/auth/instant`, { method: "POST" });
+      assert.equal(instant.status, 201);
+      const instantJson = (await instant.json()) as { tenant: string; token: string; tier: string };
+      assert.equal(instantJson.tier, "free");
+      assert.ok(instantJson.token.startsWith("sr_live_"));
+
+      const secRes = await fetch(`${cloud.url}/v1/secrets`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${instantJson.token}` },
+        body: JSON.stringify({
+          workflowId: "price-watch",
+          key: "SLACK_WEBHOOK_URL",
+          value: "https://hooks.slack.com/services/T/B/X",
+        }),
+      });
+      assert.equal(secRes.status, 200);
     } finally {
       await cloud.close();
       rmSync(tmp, { recursive: true, force: true });

@@ -60,7 +60,7 @@ export async function handleMcpMessage(
         result: {
           protocolVersion: negotiated,
           capabilities: { tools: {} },
-          serverInfo: { name: "slingrun", version: "0.4.0" },
+          serverInfo: { name: "slingrun", version: "0.5.0" },
         },
       },
     };

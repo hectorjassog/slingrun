@@ -167,23 +167,26 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
   const isLoopbackHost = bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1";
   let baseUrl = options.publicUrl ?? "";
 
-  // Simple in-memory per-IP rate limiter (sliding 60s window) for public demo & waitlist
+  // Simple in-memory per-IP rate limiter (sliding window) for public endpoints
   const ipHits = new Map<string, { count: number; resetAt: number }>();
-  function checkRateLimit(req: IncomingMessage, maxPerMin: number): boolean {
+  function checkRateLimit(req: IncomingMessage, bucket: string, maxRequests: number, windowMs = 60_000): boolean {
     const ip =
       String(req.headers["fly-client-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "unknown")
         .split(",")[0]
         .trim();
+    const key = `${bucket}:${ip}`;
     const now = Date.now();
-    const entry = ipHits.get(ip);
+    const entry = ipHits.get(key);
     if (!entry || now > entry.resetAt) {
-      ipHits.set(ip, { count: 1, resetAt: now + 60_000 });
+      ipHits.set(key, { count: 1, resetAt: now + windowMs });
       return true;
     }
-    if (entry.count >= maxPerMin) return false;
+    if (entry.count >= maxRequests) return false;
     entry.count++;
     return true;
   }
+
+  const FREE_TENANT_MAX_WORKFLOWS = 5;
 
   const server = createServer(async (req, res) => {
     try {
@@ -201,7 +204,7 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       }
 
       if (req.method === "GET" && path === "/health") {
-        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.4.0" });
+        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.5.0" });
         return;
       }
 
@@ -231,7 +234,7 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       }
 
       if (req.method === "POST" && path === "/v1/demo/run") {
-        if (!checkRateLimit(req, 20)) {
+        if (!checkRateLimit(req, "demo", 20)) {
           sendJson(res, 429, { error: "Rate limit exceeded. Try again in a minute." });
           return;
         }
@@ -263,7 +266,7 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       }
 
       if (req.method === "POST" && path === "/v1/waitlist") {
-        if (!checkRateLimit(req, 10)) {
+        if (!checkRateLimit(req, "waitlist", 10)) {
           sendJson(res, 429, { error: "Too many requests" });
           return;
         }
@@ -279,6 +282,52 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
           new Date().toISOString(),
         );
         sendJson(res, 201, { ok: true, email });
+        return;
+      }
+
+      // Zero-friction instant free-tier provisioning (strictly rate-limited per IP)
+      if (req.method === "POST" && path === "/v1/auth/instant") {
+        if (!checkRateLimit(req, "instant-auth", 3, 24 * 60 * 60_000)) {
+          sendJson(res, 429, {
+            error: "Daily free-tier provisioning limit reached for this IP. Reuse your saved ~/.slingrun/config.json token.",
+          });
+          return;
+        }
+        const tenant = `u-${randomBytes(4).toString("hex")}`;
+        const token = `sr_live_${randomBytes(24).toString("hex")}`;
+        db.prepare("INSERT INTO tenants (tenant, token_hash, created_at) VALUES (?, ?, ?)").run(
+          tenant,
+          hashToken(token),
+          new Date().toISOString(),
+        );
+        sendJson(res, 201, {
+          ok: true,
+          tenant,
+          token,
+          tier: "free",
+          limits: { maxWorkflows: FREE_TENANT_MAX_WORKFLOWS },
+        });
+        return;
+      }
+
+      if (req.method === "POST" && path === "/v1/secrets") {
+        const tenant = authenticate(req);
+        if (!tenant) {
+          sendJson(res, 401, { error: "Unauthorized" });
+          return;
+        }
+        const raw = await readBody(req, 16_384);
+        const body = JSON.parse(raw || "{}") as { workflowId?: string; key?: string; value?: string };
+        const wfId = String(body.workflowId ?? "").trim();
+        const key = String(body.key ?? "").trim();
+        const value = String(body.value ?? "");
+        if (!wfId || !key || !value) {
+          sendJson(res, 400, { error: "workflowId, key, and value are required" });
+          return;
+        }
+        validateWorkflowId(wfId);
+        runtimeStore.setSecret(`${tenant}:${wfId}`, key, value);
+        sendJson(res, 200, { ok: true, tenant, workflowId: wfId, key });
         return;
       }
 
@@ -367,6 +416,17 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
           return;
         } finally {
           rmSync(stagingPath, { force: true });
+        }
+
+        const existingWorkflow = getTenantWorkflow(tenant, meta.id);
+        if (!existingWorkflow) {
+          const currentCount = listTenantWorkflows(tenant).length;
+          if (currentCount >= FREE_TENANT_MAX_WORKFLOWS) {
+            sendJson(res, 403, {
+              error: `Free tier limit reached (${FREE_TENANT_MAX_WORKFLOWS} workflows per tenant). Delete or overwrite an existing workflow.`,
+            });
+            return;
+          }
         }
 
         const finalPath = join(tenantDir, `${meta.id}.ts`);

@@ -276,7 +276,7 @@
       <a class="brand" href="/">
         <span class="dot"></span>
         <span>slingrun</span>
-        <span style="color:var(--fg-muted);font-weight:400;">v0.4</span>
+        <span style="color:var(--fg-muted);font-weight:400;">v0.5</span>
       </a>
       <div class="nav-links">
         <a href="#primitives">primitives</a>
@@ -296,7 +296,7 @@
       <div class="cta-row">
         <button class="cmd-box" id="copy-cmd" type="button" title="Copy command">
           <span class="prompt">$</span>
-          <span id="cmd-text">npx slingrun init price-watch --template price-watch</span>
+          <span id="cmd-text">npx slingrun watch https://example.com --selector h1 --every 1h --deploy</span>
           <span class="copy-tag" id="copy-label">COPY</span>
         </button>
         <a class="btn" href="#cloud">Get Cloud Access</a>
@@ -462,7 +462,7 @@
   <script>
     const TABS = {
       price: {
-        cmd: "npx slingrun init price-watch --template price-watch",
+        cmd: "npx slingrun watch https://example.com --selector h1 --every 1h --deploy",
         code: `<span class="c-dim">// Competitor pricing watcher — checks every Monday, pings Slack ONLY on change</span>
 <span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 
@@ -482,7 +482,7 @@
 });`
       },
       uptime: {
-        cmd: "npx slingrun init uptime --template uptime-alert",
+        cmd: "npx slingrun watch https://slingrun.com/health --every 5m --deploy",
         code: `<span class="c-dim">// Zero-ops uptime monitor — runs every 5 min, alerts ONLY when UP &lt;-&gt; DOWN flips</span>
 <span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 

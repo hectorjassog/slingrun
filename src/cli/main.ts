@@ -7,6 +7,7 @@ import { discoverWorkflows, resolveDefaultWorkflowDir } from "../runtime/loader.
 import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts";
 import { SlingrunStore } from "../runtime/store.ts";
 import { validateWorkflowId } from "../sdk/index.ts";
+import { validateCron } from "../server/cron.ts";
 import { startSlingrunServer } from "../server/http.ts";
 import { handleMcpMessage, startMcpStdioServer } from "../server/mcp.ts";
 import { AVAILABLE_TEMPLATES, renderTemplate } from "./templates.ts";
@@ -32,7 +33,59 @@ interface CloudConfig {
   token: string;
 }
 
-const BOOLEAN_FLAGS = new Set(["json", "dry-run", "example", "stdin", "help", "h"]);
+const BOOLEAN_FLAGS = new Set(["json", "dry-run", "example", "stdin", "deploy", "help", "h"]);
+const DEFAULT_CLOUD_URL = "https://slingrun.com";
+
+function parseEveryToCron(every: string): string {
+  const norm = every.trim().toLowerCase();
+  if (norm === "1m" || norm === "minute") return "* * * * *";
+  const minMatch = norm.match(/^(\d+)m$/);
+  if (minMatch) {
+    const n = Number.parseInt(minMatch[1], 10);
+    if (n >= 1 && n <= 59) return `*/${n} * * * *`;
+  }
+  if (norm === "1h" || norm === "hourly") return "0 * * * *";
+  const hrMatch = norm.match(/^(\d+)h$/);
+  if (hrMatch) {
+    const n = Number.parseInt(hrMatch[1], 10);
+    if (n >= 1 && n <= 23) return `0 */${n} * * *`;
+  }
+  if (norm === "daily" || norm === "1d") return "0 9 * * *";
+  if (norm === "weekly" || norm === "monday" || norm === "monday 9am") return "0 9 * * 1";
+  validateCron(every);
+  return every.trim();
+}
+
+function slugifyUrlToWorkflowId(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  const base = `${parsed.hostname}${parsed.pathname === "/" ? "" : parsed.pathname}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `watch-${base || "target"}`;
+}
+
+async function ensureCloudCredentials(explicitUrl?: string, explicitToken?: string): Promise<CloudConfig> {
+  const existing = loadCloudConfig();
+  const url = (explicitUrl || existing?.url || DEFAULT_CLOUD_URL).replace(/\/$/, "");
+  if (explicitToken) {
+    return { url, tenant: existing?.tenant ?? "default", token: explicitToken };
+  }
+  if (existing && (!explicitUrl || existing.url === url)) {
+    return existing;
+  }
+  const res = await fetch(`${url}/v1/auth/instant`, { method: "POST" });
+  const body = (await res.json()) as { ok?: boolean; tenant?: string; token?: string; error?: string };
+  if (!res.ok || !body.token || !body.tenant) {
+    throw new Error(
+      body.error ?? `Could not auto-provision free Slingrun Cloud tenant at ${url} (HTTP ${res.status})`,
+    );
+  }
+  const cfg: CloudConfig = { url, tenant: body.tenant, token: body.token };
+  saveCloudConfig(cfg);
+  return cfg;
+}
 
 function parseArgs(argv: string[]): ParsedArgs {
   const [command = "help", ...rest] = argv;
@@ -93,9 +146,11 @@ function saveCloudConfig(cfg: CloudConfig): void {
 
 function printHelp(): void {
   console.log(`
-Slingrun v0.4.0 — Watch anything & run deterministic workflows without AWS or AI overkill
+Slingrun v0.5.0 — Watch anything & run deterministic workflows without AWS or AI overkill
 
 Usage:
+  slingrun watch <url> [--selector <css>]              1-command watcher: generate, verify live & deploy
+                       [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]
   slingrun demo [--json]                               Run a 1-command verified workflow + MCP demo
   slingrun init <id> [dir] [--template <name>]         Scaffold a workflow (templates: ${AVAILABLE_TEMPLATES.join(", ")})
   slingrun inspect <file> [--json]                     Inspect workflow metadata, schema & default input
@@ -111,7 +166,7 @@ Usage:
   slingrun mcp config [dir] [--json]                   Print paste-ready MCP client config snippets
   slingrun runs [--workflow <id>] [--json]             View recent runs from local SQLite store
   slingrun login [--tenant <name>] [--url ...]         Authenticate or create a Slingrun Cloud tenant token
-  slingrun deploy <file|dir> [--url ...]               Deploy workflow(s) to Slingrun Cloud
+  slingrun deploy <file|dir> [--url ...]               Deploy workflow(s) to Slingrun Cloud (auto-provisions free tier)
   slingrun cloud [--port 4200]                         Run the self-hostable Slingrun Cloud control plane
 `.trim());
 }
@@ -235,6 +290,204 @@ async function main(): Promise<void> {
 
   if (command === "demo") {
     await runDemo(asJson);
+    return;
+  }
+
+  if (command === "watch") {
+    const rawUrl = positionals[0];
+    if (!rawUrl) {
+      throw new Error(
+        "Usage: slingrun watch <url> [--selector <css>] [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]",
+      );
+    }
+    const parsedUrl = new URL(rawUrl);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error("Watch URL must start with http:// or https://");
+    }
+    const selector = typeof flags.selector === "string" ? flags.selector : null;
+    const every = typeof flags.every === "string" ? flags.every : selector ? "1h" : "5m";
+    const cron = parseEveryToCron(every);
+    const id = typeof flags.id === "string" ? flags.id : slugifyUrlToWorkflowId(rawUrl);
+    validateWorkflowId(id);
+
+    const dir = resolve(typeof flags.dir === "string" ? flags.dir : "./workflows");
+    mkdirSync(dir, { recursive: true });
+    const filePath = join(dir, `${id}.ts`);
+
+    const source = selector
+      ? `import { defineWorkflow, s } from "slingrun";
+
+export default defineWorkflow({
+  id: "${id}",
+  description: "Watches ${rawUrl} (${selector}) and alerts ONLY when it changes.",
+  trigger: {
+    cron: "${cron}",
+    webhook: true,
+    mcp: true,
+    defaultInput: { url: ${JSON.stringify(rawUrl)}, selector: ${JSON.stringify(selector)} },
+  },
+  input: s.object({
+    url: s.string().url().default(${JSON.stringify(rawUrl)}),
+    selector: s.string().min(1).default(${JSON.stringify(selector)}),
+  }),
+  async run({ input, state, secrets, browser, notify, email, log }) {
+    const { text, engine } = await browser.text(input.url, input.selector);
+    if (!text) throw new Error(\`Selector "\${input.selector}" matched no text on \${input.url}\`);
+    const key = \`last:\${input.url}:\${input.selector}\`;
+    const previous = await state.get<string>(key);
+    const changed = previous !== null && previous !== text;
+    await state.set(key, text);
+    log("Checked watched selector", { engine, previous, current: text, changed });
+    if (changed) {
+      const msg = \`[Slingrun] \${input.url} (\${input.selector}) changed: "\${previous}" -> "\${text}"\`;
+      const slackUrl = await secrets.get("SLACK_WEBHOOK_URL");
+      const discordUrl = await secrets.get("DISCORD_WEBHOOK_URL");
+      if (slackUrl) await notify.slack(slackUrl, msg);
+      if (discordUrl) await notify.discord(discordUrl, msg);
+      if (!slackUrl && !discordUrl) {
+        await email.send({ to: "alerts@slingrun.com", subject: "Change detected", text: msg });
+      }
+    }
+    return { url: input.url, selector: input.selector, previous, current: text, changed, engine };
+  },
+});
+`
+      : `import { defineWorkflow, s } from "slingrun";
+
+export default defineWorkflow({
+  id: "${id}",
+  description: "Monitors uptime of ${rawUrl} and alerts ONLY when status flips UP <-> DOWN.",
+  trigger: {
+    cron: "${cron}",
+    webhook: true,
+    mcp: true,
+    defaultInput: { url: ${JSON.stringify(rawUrl)} },
+  },
+  input: s.object({
+    url: s.string().url().default(${JSON.stringify(rawUrl)}),
+  }),
+  async run({ input, state, secrets, http, notify, log }) {
+    const t0 = Date.now();
+    let ok = false;
+    let status = 0;
+    try {
+      const res = await http.fetch(input.url);
+      ok = res.ok;
+      status = res.status;
+    } catch {
+      ok = false;
+    }
+    const latencyMs = Date.now() - t0;
+    const prevOk = await state.get<boolean>(\`up:\${input.url}\`);
+    const flipped = prevOk !== null && prevOk !== ok;
+    await state.set(\`up:\${input.url}\`, ok);
+    log("Checked uptime", { url: input.url, ok, status, latencyMs, flipped });
+    if (flipped) {
+      const msg = ok
+        ? \`[RECOVERED] \${input.url} is UP (HTTP \${status}, \${latencyMs}ms)\`
+        : \`[DOWN] \${input.url} failed healthcheck (HTTP \${status})\`;
+      const slackUrl = await secrets.get("SLACK_WEBHOOK_URL");
+      const discordUrl = await secrets.get("DISCORD_WEBHOOK_URL");
+      if (slackUrl) await notify.slack(slackUrl, msg);
+      if (discordUrl) await notify.discord(discordUrl, msg);
+    }
+    return { url: input.url, ok, status, latencyMs, flipped };
+  },
+});
+`;
+
+    writeFileSync(filePath, source, "utf-8");
+
+    const store = new SlingrunStore(dbPath);
+    let checkRun;
+    try {
+      if (typeof flags.slack === "string") store.setSecret(id, "SLACK_WEBHOOK_URL", flags.slack);
+      if (typeof flags.discord === "string") store.setSecret(id, "DISCORD_WEBHOOK_URL", flags.discord);
+
+      checkRun = await executeWorkflowFile({
+        filePath,
+        workflowId: id,
+        input: selector ? { url: rawUrl, selector } : { url: rawUrl },
+        dryRun: true,
+        trigger: "cli",
+        store,
+      });
+    } finally {
+      store.close();
+    }
+
+    let deployedInfo: Record<string, unknown> | null = null;
+    if (flags.deploy) {
+      const cfg = await ensureCloudCredentials(
+        typeof flags.url === "string" ? flags.url : undefined,
+        typeof flags.token === "string" ? flags.token : undefined,
+      );
+      if (typeof flags.slack === "string") {
+        await fetch(`${cfg.url}/v1/secrets`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${cfg.token}` },
+          body: JSON.stringify({ workflowId: id, key: "SLACK_WEBHOOK_URL", value: flags.slack }),
+        });
+      }
+      if (typeof flags.discord === "string") {
+        await fetch(`${cfg.url}/v1/secrets`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${cfg.token}` },
+          body: JSON.stringify({ workflowId: id, key: "DISCORD_WEBHOOK_URL", value: flags.discord }),
+        });
+      }
+      const depRes = await fetch(`${cfg.url}/v1/deploy`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${cfg.token}` },
+        body: JSON.stringify({ source }),
+      });
+      const depBody = (await depRes.json()) as Record<string, unknown>;
+      if (!depRes.ok) {
+        throw new Error(`Deploy failed: ${String(depBody.error ?? depRes.status)}`);
+      }
+      deployedInfo = depBody;
+    }
+
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: checkRun.status === "ok",
+            id,
+            filePath,
+            cron,
+            verifiedRun: {
+              status: checkRun.status,
+              durationMs: checkRun.durationMs,
+              output: checkRun.output,
+              error: checkRun.error,
+            },
+            deployed: deployedInfo,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+
+    console.log(`✓ Created watcher: ${filePath}`);
+    if (checkRun.status === "ok") {
+      console.log(`✓ Verified live (${checkRun.durationMs}ms): ${JSON.stringify(checkRun.output)}`);
+    } else {
+      console.log(`! Local verification warning: ${checkRun.error}`);
+    }
+    if (deployedInfo) {
+      console.log("");
+      console.log("✓ Live on Slingrun Cloud (0 AI tokens / run)");
+      console.log(`  Schedule: ${cron} (active)`);
+      console.log(`  Webhook:  ${String(deployedInfo.webhookUrl)}`);
+      console.log(`  MCP Tool: ${String(deployedInfo.mcpUrl)}`);
+    } else {
+      console.log("");
+      console.log("Ship it to Slingrun Cloud in 1 command:");
+      console.log(`  npx slingrun deploy ${filePath}`);
+    }
     return;
   }
 
@@ -592,12 +845,12 @@ async function main(): Promise<void> {
 
   if (command === "deploy") {
     const target = positionals[0] ? resolve(positionals[0]) : resolveDefaultWorkflowDir();
-    const cfg = loadCloudConfig();
-    const url = (typeof flags.url === "string" ? flags.url : cfg?.url ?? "").replace(/\/$/, "");
-    const token = typeof flags.token === "string" ? flags.token : cfg?.token ?? "";
-    if (!url || !token) {
-      throw new Error('Not authenticated. Run "slingrun login --tenant <name> --url <cloud-url>" first.');
-    }
+    const cfg = await ensureCloudCredentials(
+      typeof flags.url === "string" ? flags.url : undefined,
+      typeof flags.token === "string" ? flags.token : undefined,
+    );
+    const url = cfg.url;
+    const token = cfg.token;
 
     const workflows = await discoverWorkflows(target);
     if (workflows.length === 0) {
