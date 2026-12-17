@@ -9,6 +9,8 @@ import { SlingrunStore } from "../runtime/store.ts";
 import { validateWorkflowId } from "../sdk/index.ts";
 import { startSlingrunServer } from "../server/http.ts";
 import { handleMcpMessage, startMcpStdioServer } from "../server/mcp.ts";
+import { AVAILABLE_TEMPLATES, renderTemplate } from "./templates.ts";
+import type { TemplateName } from "./templates.ts";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const __dirname = dirname(SELF_PATH);
@@ -91,23 +93,26 @@ function saveCloudConfig(cfg: CloudConfig): void {
 
 function printHelp(): void {
   console.log(`
-Slingrun v0.3.0 — Fractional servers for deterministic workflows & MCP tools
+Slingrun v0.4.0 — Watch anything & run deterministic workflows without AWS or AI overkill
 
 Usage:
-  slingrun demo [--json]                        Run a 1-command verified workflow + MCP demo
-  slingrun init <id> [dir] [--json]             Scaffold a typed workflow (default: ./workflows)
-  slingrun inspect <file> [--json]              Inspect workflow metadata, schema & default input
-  slingrun test <file> [--input '{...}'|@file]  Run a workflow locally in the sandbox
+  slingrun demo [--json]                               Run a 1-command verified workflow + MCP demo
+  slingrun init <id> [dir] [--template <name>]         Scaffold a workflow (templates: ${AVAILABLE_TEMPLATES.join(", ")})
+  slingrun inspect <file> [--json]                     Inspect workflow metadata, schema & default input
+  slingrun test <file> [--input '{...}'|@file]         Run a workflow locally in the sandbox
                        [--stdin] [--dry-run] [--json]
-  slingrun list [dir] [--json]                  Discover workflows in ./workflows (or ./examples)
-  slingrun dev [dir] [--port 4100]              Start Studio + Webhooks + Cron + MCP with hot-reload
-  slingrun serve [dir] [--port 4100] [--json]   Start local production server (no file watcher)
-  slingrun mcp [dir]                            Run stdio MCP server (for Claude Code / Cursor)
-  slingrun mcp config [dir] [--json]            Print paste-ready MCP client config snippets
-  slingrun runs [--workflow <id>] [--json]      View recent runs from local SQLite store
-  slingrun login [--tenant <name>] [--url ...]  Authenticate or create a Slingrun Cloud tenant token
-  slingrun deploy <file|dir> [--url ...]        Deploy workflow(s) to Slingrun Cloud
-  slingrun cloud [--port 4200]                  Run the self-hostable Slingrun Cloud control plane
+  slingrun secrets set <workflowId> KEY=VALUE          Store a scoped secret for ctx.secrets.get()
+  slingrun secrets list <workflowId> [--json]          List secret keys for a workflow
+  slingrun secrets rm <workflowId> KEY                 Remove a secret
+  slingrun list [dir] [--json]                         Discover workflows in ./workflows (or ./examples)
+  slingrun dev [dir] [--port 4100]                     Start Studio + Webhooks + Cron + MCP with hot-reload
+  slingrun serve [dir] [--port 4100] [--json]          Start local production server (no file watcher)
+  slingrun mcp [dir]                                   Run stdio MCP server (for Claude Code / Cursor)
+  slingrun mcp config [dir] [--json]                   Print paste-ready MCP client config snippets
+  slingrun runs [--workflow <id>] [--json]             View recent runs from local SQLite store
+  slingrun login [--tenant <name>] [--url ...]         Authenticate or create a Slingrun Cloud tenant token
+  slingrun deploy <file|dir> [--url ...]               Deploy workflow(s) to Slingrun Cloud
+  slingrun cloud [--port 4200]                         Run the self-hostable Slingrun Cloud control plane
 `.trim());
 }
 
@@ -117,16 +122,18 @@ function resolveDbPath(raw: string | boolean | undefined): string {
 }
 
 function buildMcpConfigSnippets(dir: string) {
-  const absDir = resolve(dir);
+  const isNpxCache = BIN_PATH.includes("_npx") || BIN_PATH.includes("node_modules");
+  const targetDir = isNpxCache ? "./workflows" : resolve(dir);
   return {
     stdio: {
-      claudeCode: `claude mcp add slingrun -- node ${BIN_PATH} mcp ${absDir}`,
+      claudeCode: isNpxCache
+        ? `claude mcp add slingrun -- npx -y slingrun mcp ${targetDir}`
+        : `claude mcp add slingrun -- node ${BIN_PATH} mcp ${targetDir}`,
       cursorMcpJson: {
         mcpServers: {
-          slingrun: {
-            command: "node",
-            args: [BIN_PATH, "mcp", absDir],
-          },
+          slingrun: isNpxCache
+            ? { command: "npx", args: ["-y", "slingrun", "mcp", targetDir] }
+            : { command: "node", args: [BIN_PATH, "mcp", targetDir] },
         },
       },
     },
@@ -198,7 +205,7 @@ async function runDemo(asJson: boolean): Promise<void> {
       return;
     }
 
-    console.log("✓ Slingrun v0.3 ready (zero runtime dependencies)");
+    console.log("✓ Slingrun v0.4 ready (zero runtime dependencies)");
     console.log(`✓ Loaded ${meta.id} (${run.durationMs}ms sandboxed run)`);
     console.log("✓ Verified MCP lifecycle (initialize -> tools/list -> tools/call)");
     console.log("");
@@ -207,10 +214,10 @@ async function runDemo(asJson: boolean): Promise<void> {
     console.log("Connect to Claude Code (stdio, no background server needed):");
     console.log(`  ${snippets.stdio.claudeCode}`);
     console.log("");
-    console.log("Create and run your own workflow in 10 seconds:");
-    console.log("  npx slingrun init my-workflow");
-    console.log("  npx slingrun test workflows/my-workflow.ts");
-    console.log("  npx slingrun dev workflows");
+    console.log("Start watching something real in 10 seconds:");
+    console.log("  npx slingrun init price-watch --template price-watch");
+    console.log("  npx slingrun init uptime --template uptime-alert");
+    console.log("  npx slingrun test workflows/price-watch.ts");
   } finally {
     store.close();
   }
@@ -234,9 +241,15 @@ async function main(): Promise<void> {
   if (command === "init") {
     const name = positionals[0];
     if (!name) {
-      throw new Error("Missing workflow id. Usage: slingrun init <workflow-id> [dir]");
+      throw new Error(
+        `Missing workflow id. Usage: slingrun init <workflow-id> [dir] [--template ${AVAILABLE_TEMPLATES.join("|")}]`,
+      );
     }
     validateWorkflowId(name);
+    const tplRaw = typeof flags.template === "string" ? flags.template : "starter";
+    if (!(AVAILABLE_TEMPLATES as readonly string[]).includes(tplRaw)) {
+      throw new Error(`Unknown template "${tplRaw}". Available: ${AVAILABLE_TEMPLATES.join(", ")}`);
+    }
     const dir = resolve(positionals[1] ?? "./workflows");
     mkdirSync(dir, { recursive: true });
     const filePath = join(dir, `${name}.ts`);
@@ -244,48 +257,18 @@ async function main(): Promise<void> {
       throw new Error(`File already exists: ${filePath}`);
     }
 
-    const template = `import { defineWorkflow, s } from "slingrun";
-
-export default defineWorkflow({
-  id: "${name}",
-  description: "Deterministic workflow generated by Slingrun",
-  trigger: {
-    webhook: true,
-    mcp: true,
-    defaultInput: {
-      target: "hello-slingrun",
-    },
-  },
-  input: s.object({
-    target: s.string().min(1).describe("Input value to process"),
-  }),
-  output: s.object({
-    target: s.string(),
-    previous: s.string().optional(),
-    changed: s.boolean(),
-  }),
-  async run({ input, state, log }) {
-    const previous = await state.get<string>("last_target");
-    await state.set("last_target", input.target);
-    log("Processed target", { target: input.target, previous });
-    return {
-      target: input.target,
-      ...(previous !== null ? { previous } : {}),
-      changed: previous !== input.target,
-    };
-  },
-});
-`;
-    writeFileSync(filePath, template, { encoding: "utf-8", flag: "wx" });
-    const nextCommand = `slingrun test ${filePath}`;
+    const { source, defaultInput } = renderTemplate(name, tplRaw as TemplateName);
+    writeFileSync(filePath, source, { encoding: "utf-8", flag: "wx" });
+    const nextCommand = `npx slingrun test ${filePath}`;
     if (asJson) {
       console.log(
         JSON.stringify(
           {
             ok: true,
             id: name,
+            template: tplRaw,
             filePath,
-            defaultInput: { target: "hello-slingrun" },
+            defaultInput,
             nextCommand,
           },
           null,
@@ -293,10 +276,52 @@ export default defineWorkflow({
         ),
       );
     } else {
-      console.log(`Created workflow: ${filePath}`);
+      console.log(`Created workflow (${tplRaw}): ${filePath}`);
       console.log(`Next: ${nextCommand}`);
     }
     return;
+  }
+
+  if (command === "secrets") {
+    const sub = positionals[0];
+    const wfId = positionals[1];
+    if (!sub || !wfId) {
+      throw new Error("Usage: slingrun secrets <set|list|rm> <workflowId> [KEY=VALUE | KEY]");
+    }
+    validateWorkflowId(wfId);
+    const store = new SlingrunStore(dbPath);
+    try {
+      if (sub === "set") {
+        const pair = positionals[2];
+        const eq = pair ? pair.indexOf("=") : -1;
+        if (!pair || eq <= 0) {
+          throw new Error("Usage: slingrun secrets set <workflowId> KEY=VALUE");
+        }
+        const key = pair.slice(0, eq).trim();
+        const val = pair.slice(eq + 1);
+        store.setSecret(wfId, key, val);
+        if (asJson) console.log(JSON.stringify({ ok: true, workflowId: wfId, key }, null, 2));
+        else console.log(`✓ Saved secret ${key} for workflow "${wfId}"`);
+        return;
+      }
+      if (sub === "list") {
+        const keys = store.listSecretKeys(wfId);
+        if (asJson) console.log(JSON.stringify({ ok: true, workflowId: wfId, keys }, null, 2));
+        else console.log(keys.length ? keys.join("\n") : `No secrets stored for "${wfId}".`);
+        return;
+      }
+      if (sub === "rm") {
+        const key = positionals[2];
+        if (!key) throw new Error("Usage: slingrun secrets rm <workflowId> KEY");
+        store.deleteSecret(wfId, key);
+        if (asJson) console.log(JSON.stringify({ ok: true, workflowId: wfId, removed: key }, null, 2));
+        else console.log(`✓ Removed secret ${key} from workflow "${wfId}"`);
+        return;
+      }
+      throw new Error(`Unknown secrets subcommand "${sub}". Use set, list, or rm.`);
+    } finally {
+      store.close();
+    }
   }
 
   if (command === "inspect") {

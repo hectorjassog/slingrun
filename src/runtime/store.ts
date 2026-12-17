@@ -10,7 +10,7 @@ export interface LogEntry {
 }
 
 export interface EffectRecord {
-  type: "state.set" | "state.delete" | "email.send" | "http.fetch";
+  type: "state.set" | "state.delete" | "email.send" | "notify.send" | "http.fetch";
   status: "applied" | "simulated" | "suppressed" | "blocked";
   detail: Record<string, unknown>;
 }
@@ -84,6 +84,14 @@ export class SlingrunStore {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS secrets (
+        workflow_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (workflow_id, key)
+      );
+
       CREATE INDEX IF NOT EXISTS idx_runs_workflow_created
         ON runs (workflow_id, created_at DESC);
     `);
@@ -118,6 +126,37 @@ export class SlingrunStore {
     this.db
       .prepare("DELETE FROM kv_state WHERE workflow_id = ? AND key = ?")
       .run(workflowId, key);
+  }
+
+  getSecret(workflowId: string, key: string): string | null {
+    const row = this.db
+      .prepare("SELECT value FROM secrets WHERE workflow_id = ? AND key = ?")
+      .get(workflowId, key) as { value: string } | undefined;
+    return row ? row.value : null;
+  }
+
+  setSecret(workflowId: string, key: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO secrets (workflow_id, key, value, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(workflow_id, key)
+         DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(workflowId, key, value, new Date().toISOString());
+  }
+
+  deleteSecret(workflowId: string, key: string): void {
+    this.db
+      .prepare("DELETE FROM secrets WHERE workflow_id = ? AND key = ?")
+      .run(workflowId, key);
+  }
+
+  listSecretKeys(workflowId: string): string[] {
+    const rows = this.db
+      .prepare("SELECT key FROM secrets WHERE workflow_id = ? ORDER BY key ASC")
+      .all(workflowId) as Array<{ key: string }>;
+    return rows.map((r) => r.key);
   }
 
   recordOutbox(email: OutboxEmail): void {

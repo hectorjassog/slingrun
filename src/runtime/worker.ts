@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SchemaValidationError } from "../sdk/index.ts";
-import type { EmailSendResult, WorkflowContext, WorkflowDefinition } from "../sdk/index.ts";
+import type { EmailSendResult, NotifyResult, WorkflowContext, WorkflowDefinition } from "../sdk/index.ts";
 
 // Allow any workflow file anywhere on disk to `import { defineWorkflow, s } from "slingrun"`
 // whether running from compiled dist/ or raw src/, and even inside CommonJS projects (`npm init -y`).
@@ -152,9 +152,22 @@ process.on("message", async (msg: HostCommand | RpcResponse) => {
             await callHost("state.delete", { key });
           },
         },
+        secrets: {
+          async get(key: string): Promise<string | null> {
+            return (await callHost("secrets.get", { key })) as string | null;
+          },
+        },
         email: {
           async send(message) {
             return (await callHost("email.send", { message })) as EmailSendResult;
+          },
+        },
+        notify: {
+          async slack(webhookUrl: string, text: string): Promise<NotifyResult> {
+            return (await callHost("notify.send", { channel: "slack", webhookUrl, text })) as NotifyResult;
+          },
+          async discord(webhookUrl: string, content: string): Promise<NotifyResult> {
+            return (await callHost("notify.send", { channel: "discord", webhookUrl, text: content })) as NotifyResult;
           },
         },
         browser: {

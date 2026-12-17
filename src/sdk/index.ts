@@ -40,6 +40,22 @@ export interface EmailClient {
   send(message: EmailMessage): Promise<EmailSendResult>;
 }
 
+export interface NotifyResult {
+  status: "sent" | "suppressed";
+  delivered: boolean;
+  channel: "slack" | "discord";
+  dryRun: boolean;
+}
+
+export interface NotifyClient {
+  slack(webhookUrl: string, text: string): Promise<NotifyResult>;
+  discord(webhookUrl: string, content: string): Promise<NotifyResult>;
+}
+
+export interface SecretsClient {
+  get(key: string): Promise<string | null>;
+}
+
 export interface BrowserClient {
   text(url: string, selector: string): Promise<{ text: string | null; engine: "playwright" | "fetch-lite"; status: number }>;
   scrape(
@@ -70,7 +86,9 @@ export interface WorkflowContext<TInput> {
   readonly input: TInput;
   readonly dryRun: boolean;
   readonly state: StateClient;
+  readonly secrets: SecretsClient;
   readonly email: EmailClient;
+  readonly notify: NotifyClient;
   readonly browser: BrowserClient;
   readonly http: HttpClient;
   log(message: string, data?: unknown): void;

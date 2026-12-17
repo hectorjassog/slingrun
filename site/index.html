@@ -276,7 +276,7 @@
       <a class="brand" href="/">
         <span class="dot"></span>
         <span>slingrun</span>
-        <span style="color:var(--fg-muted);font-weight:400;">v0.3</span>
+        <span style="color:var(--fg-muted);font-weight:400;">v0.4</span>
       </a>
       <div class="nav-links">
         <a href="#primitives">primitives</a>
@@ -287,16 +287,16 @@
     </nav>
 
     <div class="hero">
-      <div class="kicker">OPEN-SOURCE RUNTIME · FRACTIONAL SERVERS · ZERO TOKENS IN PROD</div>
-      <h1>Ship deterministic workflows.<br /><span class="dim">Never provision a server.</span></h1>
+      <div class="kicker">OPEN-SOURCE WATCHERS &amp; WORKFLOWS · 0 AI TOKENS IN PROD · 1 FILE</div>
+      <h1>Watch anything on the web.<br /><span class="dim">Without AWS—or AI overkill.</span></h1>
       <p class="sub">
-        Prototype with AI. Crystallize into one TypeScript file. Deploy to fractional cloud compute in 2 seconds—with a live Webhook, Cron schedule, KV State, Browser scraper, and typed MCP tool built in.
+        The checks you&rsquo;d love to run every day—competitor pricing, API uptime, HN mentions, new leads—but never set up because provisioning a server is too much work and a scheduled AI agent is overkill.
       </p>
 
       <div class="cta-row">
         <button class="cmd-box" id="copy-cmd" type="button" title="Copy command">
           <span class="prompt">$</span>
-          <span id="cmd-text">npx slingrun demo</span>
+          <span id="cmd-text">npx slingrun init price-watch --template price-watch</span>
           <span class="copy-tag" id="copy-label">COPY</span>
         </button>
         <a class="btn" href="#cloud">Get Cloud Access</a>
@@ -306,14 +306,15 @@
       <div class="terminal">
         <div class="term-bar">
           <div class="tabs" role="tablist">
-            <button class="tab active" data-tab="workflow" type="button">price-watch.ts</button>
-            <button class="tab" data-tab="demo" type="button">$ slingrun demo</button>
-            <button class="tab" data-tab="deploy" type="button">$ slingrun deploy</button>
-            <button class="tab" data-tab="mcp" type="button">mcp tools/call</button>
+            <button class="tab active" data-tab="price" type="button">price-watch.ts</button>
+            <button class="tab" data-tab="uptime" type="button">uptime-alert.ts</button>
+            <button class="tab" data-tab="hn" type="button">hn-digest.ts</button>
+            <button class="tab" data-tab="lead" type="button">lead-intake.ts</button>
           </div>
-          <button class="term-run" id="simulate-btn" type="button">▶ RUN TRACE</button>
+          <button class="term-run" id="simulate-btn" type="button">▶ RUN LIVE</button>
         </div>
         <pre class="term-body" id="term-output"></pre>
+        <pre class="term-body" id="live-output" style="display:none;min-height:0;border-top:1px solid var(--border);background:#09090b;padding:12px 18px;"></pre>
       </div>
     </div>
 
@@ -361,9 +362,9 @@
           <p>Declare a 5-field cron expression inline. Validated at discovery, executed with hard timeouts, and logged with structured effects.</p>
         </div>
         <div class="cell">
-          <div class="cell-tag">ctx.email</div>
-          <h3>Transactional Alerts</h3>
-          <p>Send real emails via Resend API when configured, or inspect simulated deliveries in the local SQLite outbox during development.</p>
+          <div class="cell-tag">ctx.notify · ctx.secrets</div>
+          <h3>Instant Slack &amp; Discord Pings</h3>
+          <p>Ping your phone on Slack or Discord the second a competitor price moves or an API flips down—with scoped secrets that never leak via <code>process.env</code>.</p>
         </div>
         <div class="cell">
           <div class="cell-tag">MIT Open Source</div>
@@ -459,82 +460,126 @@
   </div>
 
   <script>
-    const SNIPPETS = {
-      workflow: `<span class="c-dim">// workflows/price-watch.ts — 1 file, zero config</span>
+    const TABS = {
+      price: {
+        cmd: "npx slingrun init price-watch --template price-watch",
+        code: `<span class="c-dim">// Competitor pricing watcher — checks every Monday, pings Slack ONLY on change</span>
 <span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 
 <span class="c-amber">export default</span> defineWorkflow({
   id: <span class="c-green">"price-watch"</span>,
   trigger: { cron: <span class="c-green">"0 9 * * 1"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
-  input: s.object({
-    url: s.string().url(),
-    selector: s.string().default(<span class="c-green">".pricing-pro"</span>),
-  }),
-  <span class="c-amber">async</span> run({ input, state, browser, email }) {
+  input: s.object({ url: s.string().url(), selector: s.string().default(<span class="c-green">".pricing-pro"</span>) }),
+  <span class="c-amber">async</span> run({ input, state, secrets, browser, notify }) {
     <span class="c-amber">const</span> { text } = <span class="c-amber">await</span> browser.text(input.url, input.selector);
     <span class="c-amber">const</span> prev = <span class="c-amber">await</span> state.get&lt;string&gt;(input.url);
     <span class="c-amber">await</span> state.set(input.url, text);
     <span class="c-amber">if</span> (prev &amp;&amp; prev !== text) {
-      <span class="c-amber">await</span> email.send({ to: <span class="c-green">"ops@acme.dev"</span>, subject: <span class="c-green">"Price moved"</span>, text: prev + <span class="c-green">" -&gt; "</span> + text });
+      <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`Price moved: \${prev} -&gt; \${text}\`</span>);
     }
     <span class="c-amber">return</span> { prev, current: text, changed: prev !== text };
   },
-});`,
-      demo: `<span class="c-green">$</span> npx slingrun demo
+});`
+      },
+      uptime: {
+        cmd: "npx slingrun init uptime --template uptime-alert",
+        code: `<span class="c-dim">// Zero-ops uptime monitor — runs every 5 min, alerts ONLY when UP &lt;-&gt; DOWN flips</span>
+<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 
-<span class="c-green">✓</span> Slingrun v0.3 ready (zero dependencies)
-<span class="c-green">✓</span> Loaded calc-metrics <span class="c-dim">(89ms sandboxed run)</span>
-<span class="c-green">✓</span> Verified MCP lifecycle <span class="c-dim">(initialize -&gt; tools/list -&gt; tools/call)</span>
+<span class="c-amber">export default</span> defineWorkflow({
+  id: <span class="c-green">"uptime-alert"</span>,
+  trigger: { cron: <span class="c-green">"*/5 * * * *"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
+  input: s.object({ url: s.string().url() }),
+  <span class="c-amber">async</span> run({ input, state, secrets, http, notify }) {
+    <span class="c-amber">const</span> res = <span class="c-amber">await</span> http.fetch(input.url).catch(() =&gt; ({ ok: <span class="c-white">false</span>, status: <span class="c-white">0</span> }));
+    <span class="c-amber">const</span> prevOk = <span class="c-amber">await</span> state.get&lt;boolean&gt;(input.url);
+    <span class="c-amber">await</span> state.set(input.url, res.ok);
+    <span class="c-amber">if</span> (prevOk !== <span class="c-white">null</span> &amp;&amp; prevOk !== res.ok) {
+      <span class="c-amber">await</span> notify.discord(<span class="c-amber">await</span> secrets.get(<span class="c-green">"DISCORD_WEBHOOK_URL"</span>), <span class="c-green">\`\${input.url}: \${res.ok ? "UP" : "DOWN"}\`</span>);
+    }
+    <span class="c-amber">return</span> { url: input.url, ok: res.ok, status: res.status };
+  },
+});`
+      },
+      hn: {
+        cmd: "npx slingrun init hn-radar --template hn-digest",
+        code: `<span class="c-dim">// Hacker News keyword radar — deduplicates seen stories in KV state</span>
+<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 
-{
-  <span class="c-dim">"ltv"</span>: <span class="c-white">1120</span>,
-  <span class="c-dim">"ltvToCac"</span>: <span class="c-white">3.5</span>,
-  <span class="c-dim">"paybackMonths"</span>: <span class="c-white">8.16</span>,
-  <span class="c-dim">"healthy"</span>: <span class="c-green">true</span>
-}
+<span class="c-amber">export default</span> defineWorkflow({
+  id: <span class="c-green">"hn-digest"</span>,
+  trigger: { cron: <span class="c-green">"0 9 * * *"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
+  input: s.object({ query: s.string(), minPoints: s.number().default(<span class="c-white">20</span>) }),
+  <span class="c-amber">async</span> run({ input, state, secrets, http, notify }) {
+    <span class="c-amber">const</span> res = <span class="c-amber">await</span> http.fetch(<span class="c-green">\`https://hn.algolia.com/api/v1/search_by_date?tags=story&amp;query=\${input.query}\`</span>);
+    <span class="c-amber">const</span> seen = <span class="c-amber">new</span> Set((<span class="c-amber">await</span> state.get&lt;string[]&gt;(input.query)) ?? []);
+    <span class="c-amber">const</span> fresh = res.json().hits.filter((h) =&gt; h.points &gt;= input.minPoints &amp;&amp; !seen.has(h.objectID));
+    fresh.forEach((h) =&gt; seen.add(h.objectID));
+    <span class="c-amber">await</span> state.set(input.query, [...seen].slice(-<span class="c-white">200</span>));
+    <span class="c-amber">if</span> (fresh.length) <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`\${fresh.length} new HN matches\`</span>);
+    <span class="c-amber">return</span> { newCount: fresh.length };
+  },
+});`
+      },
+      lead: {
+        cmd: "npx slingrun init leads --template lead-intake",
+        code: `<span class="c-dim">// Micro-backend for a vibe-coded landing page — 0 servers to maintain</span>
+<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 
-<span class="c-dim">Connect to Claude Code (stdio, zero daemon):</span>
-  claude mcp add slingrun -- npx slingrun mcp ./workflows`,
-      deploy: `<span class="c-green">$</span> slingrun deploy workflows/price-watch.ts
-
-<span class="c-green">✓</span> Inspected workflow <span class="c-white">price-watch</span> in sandbox
-<span class="c-green">✓</span> Uploaded 1.4 KB bundle to Slingrun Cloud <span class="c-dim">(410ms)</span>
-
-  <span class="c-dim">Webhook:</span>   https://cloud.slingrun.com/t/acme/run/price-watch
-  <span class="c-dim">Schedule:</span>  0 9 * * 1 <span class="c-green">(active)</span>
-  <span class="c-dim">MCP Tool:</span>  https://cloud.slingrun.com/t/acme/mcp
-
-<span class="c-dim">Cost per run: $0.0001 · LLM tokens burned: 0</span>`,
-      mcp: `<span class="c-dim">// POST /mcp (or stdio via \`slingrun mcp\`)</span>
-<span class="c-green">-&gt;</span> { "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-     "params": { "name": "calc-metrics", "arguments": { "arpuMonthly": 49, "monthlyChurnPct": 3.5, "cac": 320 } } }
-
-<span class="c-green">&lt;-</span> { "jsonrpc": "2.0", "id": 3, "result": {
-     "structuredContent": {
-       "ltv": <span class="c-white">1120</span>, "ltvToCac": <span class="c-white">3.5</span>, "paybackMonths": <span class="c-white">8.16</span>, "healthy": <span class="c-green">true</span>
-     }
-   } }`
+<span class="c-amber">export default</span> defineWorkflow({
+  id: <span class="c-green">"lead-intake"</span>,
+  trigger: { webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
+  input: s.object({ email: s.string().min(<span class="c-white">5</span>), source: s.string().default(<span class="c-green">"landing"</span>) }),
+  <span class="c-amber">async</span> run({ input, state, secrets, notify }) {
+    <span class="c-amber">const</span> key = <span class="c-green">\`lead:\${input.email.toLowerCase()}\`</span>;
+    <span class="c-amber">if</span> (<span class="c-amber">await</span> state.get(key)) <span class="c-amber">return</span> { accepted: <span class="c-white">true</span>, duplicate: <span class="c-white">true</span> };
+    <span class="c-amber">await</span> state.set(key, <span class="c-amber">new</span> Date().toISOString());
+    <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`New lead: \${input.email}\`</span>);
+    <span class="c-amber">return</span> { accepted: <span class="c-white">true</span>, duplicate: <span class="c-white">false</span> };
+  },
+});`
+      }
     };
 
     const out = document.getElementById("term-output");
+    const liveOut = document.getElementById("live-output");
+    const cmdText = document.getElementById("cmd-text");
     const tabs = document.querySelectorAll(".tab");
-    let currentTab = "workflow";
+    let currentTab = "price";
 
     function renderTab(name) {
       currentTab = name;
       tabs.forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
-      out.innerHTML = SNIPPETS[name];
+      out.innerHTML = TABS[name].code;
+      cmdText.textContent = TABS[name].cmd;
     }
 
     tabs.forEach((t) => t.addEventListener("click", () => renderTab(t.dataset.tab)));
-    document.getElementById("simulate-btn").addEventListener("click", () => {
-      renderTab(currentTab === "demo" ? "deploy" : "demo");
+    renderTab("price");
+
+    document.getElementById("simulate-btn").addEventListener("click", async () => {
+      liveOut.style.display = "block";
+      liveOut.textContent = "$ POST /v1/demo/run  (executing live in sandbox on slingrun.com...)";
+      const t0 = performance.now();
+      try {
+        const res = await fetch("/v1/demo/run", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ input: { arpuMonthly: 49, grossMarginPct: 80, monthlyChurnPct: 3.5, cac: 320 } }),
+        });
+        const data = await res.json();
+        const rtt = Math.round(performance.now() - t0);
+        liveOut.textContent =
+          "✓ live sandbox run completed in " + data.durationMs + "ms (round-trip " + rtt + "ms · LLM tokens: 0)\n" +
+          JSON.stringify(data.output || data, null, 2);
+      } catch (err) {
+        liveOut.textContent = "live runner unreachable: " + String(err);
+      }
     });
-    renderTab("workflow");
 
     document.getElementById("copy-cmd").addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText("npx slingrun demo");
+        await navigator.clipboard.writeText(TABS[currentTab].cmd);
         const lbl = document.getElementById("copy-label");
         lbl.textContent = "COPIED";
         setTimeout(() => { lbl.textContent = "COPY"; }, 1600);

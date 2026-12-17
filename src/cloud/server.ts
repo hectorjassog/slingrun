@@ -12,9 +12,15 @@ import { validateWorkflowId } from "../sdk/index.ts";
 import { CronScheduler, validateCron } from "../server/cron.ts";
 import { handleMcpMessage } from "../server/mcp.ts";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const SELF_PATH = fileURLToPath(import.meta.url);
+const __dirname = dirname(SELF_PATH);
+const IS_COMPILED = SELF_PATH.endsWith(".js");
 const PROJECT_ROOT = resolve(__dirname, "../..");
 const LANDING_HTML_PATH = resolve(PROJECT_ROOT, "site/index.html");
+const DEMO_WORKFLOW_PATH = resolve(
+  __dirname,
+  IS_COMPILED ? "../cli/demo-workflow.js" : "../cli/demo-workflow.ts",
+);
 
 const TENANT_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
 const MAX_SOURCE_BYTES = 256 * 1024;
@@ -161,24 +167,106 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
   const isLoopbackHost = bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1";
   let baseUrl = options.publicUrl ?? "";
 
+  // Simple in-memory per-IP rate limiter (sliding 60s window) for public demo & waitlist
+  const ipHits = new Map<string, { count: number; resetAt: number }>();
+  function checkRateLimit(req: IncomingMessage, maxPerMin: number): boolean {
+    const ip =
+      String(req.headers["fly-client-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "unknown")
+        .split(",")[0]
+        .trim();
+    const now = Date.now();
+    const entry = ipHits.get(ip);
+    if (!entry || now > entry.resetAt) {
+      ipHits.set(ip, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    if (entry.count >= maxPerMin) return false;
+    entry.count++;
+    return true;
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
       const path = url.pathname;
       const effectiveBase = baseUrl || `http://${req.headers.host ?? "127.0.0.1"}`;
 
-      if (req.method === "GET" && path === "/") {
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(landingHtml);
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/") {
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": Buffer.byteLength(landingHtml),
+        });
+        res.end(req.method === "HEAD" ? undefined : landingHtml);
         return;
       }
 
       if (req.method === "GET" && path === "/health") {
-        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.3.0" });
+        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.4.0" });
+        return;
+      }
+
+      if (req.method === "GET" && path === "/v1/admin/stats") {
+        const requiredSecret = process.env.SLINGRUN_CLOUD_SIGNUP_SECRET;
+        if (!requiredSecret || req.headers["x-signup-secret"] !== requiredSecret) {
+          sendJson(res, 403, { error: "Forbidden" });
+          return;
+        }
+        const waitlist = db
+          .prepare("SELECT email, created_at FROM waitlist ORDER BY created_at DESC LIMIT 100")
+          .all();
+        const tenants = db.prepare("SELECT COUNT(*) as c FROM tenants").get() as { c: number };
+        const deployments = db.prepare("SELECT COUNT(*) as c FROM deployments").get() as { c: number };
+        const recentRuns = runtimeStore.listRuns({ limit: 15 });
+        sendJson(res, 200, {
+          ok: true,
+          counts: {
+            waitlist: waitlist.length,
+            tenants: tenants.c,
+            deployments: deployments.c,
+          },
+          waitlist,
+          recentRuns,
+        });
+        return;
+      }
+
+      if (req.method === "POST" && path === "/v1/demo/run") {
+        if (!checkRateLimit(req, 20)) {
+          sendJson(res, 429, { error: "Rate limit exceeded. Try again in a minute." });
+          return;
+        }
+        const raw = await readBody(req, 8_192);
+        let input: Record<string, unknown> = { arpuMonthly: 49, grossMarginPct: 80, monthlyChurnPct: 3.5, cac: 320 };
+        if (raw.trim()) {
+          const parsed = JSON.parse(raw) as { input?: Record<string, unknown> };
+          if (parsed.input && typeof parsed.input === "object") {
+            input = parsed.input;
+          }
+        }
+        const record = await executeWorkflowFile({
+          filePath: DEMO_WORKFLOW_PATH,
+          workflowId: "demo:calc-metrics",
+          input,
+          dryRun: true,
+          trigger: "webhook",
+          timeoutMs: 5_000,
+        });
+        sendJson(res, record.status === "ok" ? 200 : 422, {
+          ok: record.status === "ok",
+          workflow: "calc-metrics",
+          durationMs: record.durationMs,
+          llmTokensUsed: 0,
+          output: record.output,
+          error: record.error,
+        });
         return;
       }
 
       if (req.method === "POST" && path === "/v1/waitlist") {
+        if (!checkRateLimit(req, 10)) {
+          sendJson(res, 429, { error: "Too many requests" });
+          return;
+        }
         const raw = await readBody(req, 16_384);
         const parsed = JSON.parse(raw || "{}") as { email?: string };
         const email = String(parsed.email ?? "").trim().toLowerCase();

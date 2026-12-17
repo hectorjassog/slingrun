@@ -322,6 +322,54 @@ async function handleRpc(
       ctx.effects.push({ type: "state.delete", status: "applied", detail: { key } });
       return { ok: true };
     }
+    case "secrets.get": {
+      const key = String(params.key);
+      if (!ctx.store) return null;
+      return ctx.store.getSecret(ctx.workflowId, key);
+    }
+    case "notify.send": {
+      const channel = params.channel === "discord" ? "discord" : "slack";
+      const webhookUrl = String(params.webhookUrl ?? "");
+      const text = String(params.text ?? "");
+      assertSafeHttpUrl(webhookUrl);
+
+      if (ctx.dryRun) {
+        ctx.effects.push({
+          type: "notify.send",
+          status: "suppressed",
+          detail: { channel, preview: text.slice(0, 120) },
+        });
+        ctx.logs.push({
+          ts: new Date().toISOString(),
+          level: "info",
+          message: `[dry-run] ${channel} notification suppressed`,
+        });
+        return { status: "suppressed", delivered: false, channel, dryRun: true };
+      }
+
+      const payload = channel === "discord" ? { content: text } : { text };
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        redirect: "error",
+        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(10_000)]),
+      });
+      if (!res.ok) {
+        throw new Error(`${channel} webhook returned HTTP ${res.status}`);
+      }
+      ctx.effects.push({
+        type: "notify.send",
+        status: "applied",
+        detail: { channel, status: res.status },
+      });
+      ctx.logs.push({
+        ts: new Date().toISOString(),
+        level: "info",
+        message: `[notify] sent ${channel} message (HTTP ${res.status})`,
+      });
+      return { status: "sent", delivered: true, channel, dryRun: false };
+    }
     case "email.send": {
       const message = params.message as { to: string; subject: string; text: string; html?: string };
       const fallbackId = `msg_${randomUUID().slice(0, 10)}`;

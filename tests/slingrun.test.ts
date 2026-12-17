@@ -336,6 +336,32 @@ describe("CLI Time-to-Value Flows", () => {
       const errObj = JSON.parse(badJson.stdout) as { ok: boolean; error: { message: string } };
       assert.equal(errObj.ok, false);
       assert.ok(errObj.error.message.length > 0);
+
+      // 4. Pain-killer template init (--template price-watch) + scoped secrets
+      const tplInit = spawnSync(
+        process.execPath,
+        [BIN_PATH, "init", "watch-acme", wfDir, "--template", "price-watch", "--json"],
+        { encoding: "utf-8" },
+      );
+      assert.equal(tplInit.status, 0, tplInit.stderr + tplInit.stdout);
+      const tplJson = JSON.parse(tplInit.stdout) as { ok: boolean; template: string };
+      assert.equal(tplJson.ok, true);
+      assert.equal(tplJson.template, "price-watch");
+
+      const secDb = join(tmp, "sec.db");
+      const setSec = spawnSync(
+        process.execPath,
+        [BIN_PATH, "secrets", "set", "watch-acme", "SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T/B/X", "--db", secDb, "--json"],
+        { encoding: "utf-8" },
+      );
+      assert.equal(setSec.status, 0, setSec.stderr + setSec.stdout);
+      const listSec = spawnSync(
+        process.execPath,
+        [BIN_PATH, "secrets", "list", "watch-acme", "--db", secDb, "--json"],
+        { encoding: "utf-8" },
+      );
+      const listSecJson = JSON.parse(listSec.stdout) as { keys: string[] };
+      assert.deepEqual(listSecJson.keys, ["SLACK_WEBHOOK_URL"]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -366,11 +392,26 @@ describe("Slingrun Cloud MVP", () => {
     const tmp = mkdtempSync(join(tmpdir(), "slingrun-cloud-"));
     const cloud = await startCloudServer({ port: 0, dataDir: tmp });
     try {
-      // 1. Landing page served at /
+      // 1. Landing page served at GET / and HEAD /
       const home = await fetch(`${cloud.url}/`);
       assert.equal(home.status, 200);
       const html = await home.text();
       assert.match(html, /slingrun/i);
+
+      const headHome = await fetch(`${cloud.url}/`, { method: "HEAD" });
+      assert.equal(headHome.status, 200);
+
+      // 1b. Live hero demo runner endpoint
+      const demoRun = await fetch(`${cloud.url}/v1/demo/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ input: { arpuMonthly: 49, monthlyChurnPct: 3.5, cac: 320 } }),
+      });
+      assert.equal(demoRun.status, 200);
+      const demoJson = (await demoRun.json()) as { ok: boolean; llmTokensUsed: number; output: { ltv: number } };
+      assert.equal(demoJson.ok, true);
+      assert.equal(demoJson.llmTokensUsed, 0);
+      assert.equal(demoJson.output.ltv, 1120);
 
       // 2. Waitlist registration
       const wl = await fetch(`${cloud.url}/v1/waitlist`, {
