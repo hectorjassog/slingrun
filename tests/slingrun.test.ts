@@ -413,6 +413,17 @@ describe("Slingrun Cloud MVP", () => {
       assert.equal(demoJson.llmTokensUsed, 0);
       assert.equal(demoJson.output.ltv, 1120);
 
+      // 1c. Live URL watcher demo blocks SSRF loopback targets
+      const ssrfWatch = await fetch(`${cloud.url}/v1/demo/watch`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: "http://127.0.0.1:4200/health", selector: "title" }),
+      });
+      assert.equal(ssrfWatch.status, 422);
+      const ssrfBody = (await ssrfWatch.json()) as { ok: boolean; error: string };
+      assert.equal(ssrfBody.ok, false);
+      assert.match(ssrfBody.error, /private\/loopback/i);
+
       // 2. Waitlist registration
       const wl = await fetch(`${cloud.url}/v1/waitlist`, {
         method: "POST",

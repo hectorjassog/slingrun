@@ -5,6 +5,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { runBrowserScrape } from "../runtime/browser.ts";
 import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts";
 import type { WorkflowMetadata } from "../runtime/sandbox.ts";
 import { SlingrunStore } from "../runtime/store.ts";
@@ -230,6 +231,54 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
           waitlist,
           recentRuns,
         });
+        return;
+      }
+
+      if (req.method === "POST" && path === "/v1/demo/watch") {
+        if (!checkRateLimit(req, "demo-watch", 15)) {
+          sendJson(res, 429, { error: "Rate limit exceeded. Try again in a minute." });
+          return;
+        }
+        const raw = await readBody(req, 4_096);
+        const body = JSON.parse(raw || "{}") as { url?: string; selector?: string };
+        const targetUrl = String(body.url ?? "https://news.ycombinator.com").trim();
+        const selector = String(body.selector ?? "title").trim();
+        if (!targetUrl || !selector || targetUrl.length > 500 || selector.length > 120) {
+          sendJson(res, 400, { error: "Provide a valid http(s) url and CSS selector." });
+          return;
+        }
+        const t0 = Date.now();
+        try {
+          const resScrape = await runBrowserScrape(
+            targetUrl,
+            { value: selector },
+            AbortSignal.timeout(8_000),
+          );
+          const durationMs = Date.now() - t0;
+          const extracted = resScrape.data.value ?? null;
+          const safeSel = /[^a-zA-Z0-9._#-]/.test(selector) ? JSON.stringify(selector) : selector;
+          sendJson(res, 200, {
+            ok: extracted !== null,
+            url: targetUrl,
+            selector,
+            extracted,
+            engine: resScrape.engine,
+            status: resScrape.status,
+            durationMs,
+            llmTokensUsed: 0,
+            command: `npx slingrun watch ${targetUrl} --selector ${safeSel} --every 1h --deploy`,
+            ...(extracted === null ? { error: `Selector "${selector}" matched no text on ${targetUrl}` } : {}),
+          });
+        } catch (err) {
+          sendJson(res, 422, {
+            ok: false,
+            url: targetUrl,
+            selector,
+            durationMs: Date.now() - t0,
+            llmTokensUsed: 0,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
         return;
       }
 
