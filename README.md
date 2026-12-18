@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="./site/logo-lockup.svg" alt="slingrun" width="240" />
+</p>
+
 # Slingrun
 
 > **Fractional servers for deterministic workflows, micro-backends, and MCP tools.**  

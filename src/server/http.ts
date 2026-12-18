@@ -107,7 +107,15 @@ function renderStudioHtml(): string {
 </head>
 <body>
   <header>
-    <div class="title"><span class="dot"></span><span>slingrun studio</span></div>
+    <div class="title">
+      <svg width="30" height="18" viewBox="0 0 640 360" fill="none" aria-hidden="true">
+        <polygon points="32,120 96,120 192,180 96,240 32,240 128,180" fill="#52525b"/>
+        <polygon points="142,106 214,106 322,180 214,254 142,254 250,180" fill="#a1a1aa"/>
+        <polygon points="264,90 344,90 464,180 344,270 264,270 384,180" fill="#f4f4f5"/>
+        <polygon points="396,74 484,74 608,180 484,286 396,286 520,180" fill="#4ade80"/>
+      </svg>
+      <span>slingrun studio</span>
+    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <span class="badge ok">MCP: POST /mcp</span>
       <span class="badge">WEBHOOK: POST /run/:id</span>
