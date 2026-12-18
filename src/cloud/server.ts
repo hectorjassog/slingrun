@@ -12,7 +12,7 @@ import { SlingrunStore } from "../runtime/store.ts";
 import { validateWorkflowId } from "../sdk/index.ts";
 import { CronScheduler, validateCron } from "../server/cron.ts";
 import { handleMcpMessage } from "../server/mcp.ts";
-import { getSeoPageHtml, renderRobotsTxt, renderSitemapXml } from "./pages.ts";
+import { getSeoPageHtml, renderLlmsFullTxt, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from "./pages.ts";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const __dirname = dirname(SELF_PATH);
@@ -253,6 +253,16 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           "content-length": Buffer.byteLength(xml),
         });
         res.end(req.method === "HEAD" ? undefined : xml);
+        return;
+      }
+
+      if ((req.method === "GET" || req.method === "HEAD") && (path === "/llms.txt" || path === "/llms-full.txt")) {
+        const md = path === "/llms.txt" ? renderLlmsTxt() : renderLlmsFullTxt();
+        res.writeHead(200, {
+          "content-type": "text/markdown; charset=utf-8",
+          "content-length": Buffer.byteLength(md),
+        });
+        res.end(req.method === "HEAD" ? undefined : md);
         return;
       }
 
