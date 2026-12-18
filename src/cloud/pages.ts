@@ -218,13 +218,17 @@ function renderShell(opts: {
   <meta property="og:description" content="${opts.description}" />
   <meta property="og:url" content="${canonical}" />
   <meta name="twitter:card" content="summary_large_image" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <script type="application/ld+json">${jsonLd}</script>
   <style>
     :root {
       color-scheme: dark;
       --bg:#09090b; --surface:#0e0e11; --panel:#131317; --border:#232329; --border-strong:#34343e;
       --fg:#f4f4f5; --dim:#a1a1aa; --muted:#63636e; --green:#4ade80; --amber:#f59e0b;
-      --mono: ui-monospace, "Berkeley Mono", "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+      --display: "Space Grotesk", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, "Berkeley Mono", SFMono-Regular, Menlo, monospace;
       --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     * { box-sizing: border-box; }
@@ -232,15 +236,15 @@ function renderShell(opts: {
     a { color: inherit; text-decoration: none; }
     .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px; }
     nav { display:flex; align-items:center; justify-content:space-between; height:60px; border-bottom:1px solid var(--border); font-family:var(--mono); font-size:13px; }
-    .brand { display:flex; align-items:center; gap:10px; font-weight:600; }
+    .brand { display:flex; align-items:center; gap:10px; font-family:var(--display); font-size:15.5px; font-weight:700; letter-spacing:-0.04em; }
     .dot { width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 10px var(--green); }
     .nav-links { display:flex; gap:18px; color:var(--dim); }
     .nav-links a:hover { color:var(--fg); }
     article { padding: 52px 0 40px; }
     .kicker { font-family:var(--mono); font-size:11.5px; color:var(--green); margin-bottom:14px; letter-spacing:0.06em; }
-    h1 { margin:0 0 16px; font-size:clamp(28px, 4.2vw, 40px); line-height:1.1; letter-spacing:-0.03em; }
+    h1 { margin:0 0 16px; font-family:var(--display); font-size:clamp(28px, 4.2vw, 40px); line-height:1.1; letter-spacing:-0.035em; }
     .lead { margin:0 0 36px; font-size:16.5px; line-height:1.6; color:var(--dim); }
-    h2 { margin:36px 0 12px; font-size:20px; letter-spacing:-0.02em; }
+    h2 { margin:36px 0 12px; font-family:var(--display); font-size:21px; letter-spacing:-0.025em; }
     p, li { font-size:15px; line-height:1.65; color:#d4d4d8; }
     ul { padding-left:20px; }
     code { font-family:var(--mono); font-size:13px; background:var(--panel); padding:2px 6px; border-radius:3px; border:1px solid var(--border); }
@@ -262,11 +266,10 @@ function renderShell(opts: {
   <div class="wrap">
     <nav>
       <a class="brand" href="/">
-        <svg width="32" height="19" viewBox="0 0 640 360" fill="none" aria-hidden="true">
-          <polygon points="32,120 96,120 192,180 96,240 32,240 128,180" fill="#52525b"/>
-          <polygon points="142,106 214,106 322,180 214,254 142,254 250,180" fill="#a1a1aa"/>
-          <polygon points="264,90 344,90 464,180 344,270 264,270 384,180" fill="#f4f4f5"/>
-          <polygon points="396,74 484,74 608,180 484,286 396,286 520,180" fill="#4ade80"/>
+        <svg width="26" height="20" viewBox="0 0 260 196" fill="none" aria-hidden="true">
+          <polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/>
+          <polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/>
+          <polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/>
         </svg>
         <span>slingrun</span>
       </a>
