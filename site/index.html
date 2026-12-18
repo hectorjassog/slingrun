@@ -3,8 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>slingrun — fractional servers for deterministic workflows</title>
-  <meta name="description" content="Open-source deterministic workflow runtime for coders and coding agents. One TypeScript file -> Webhook, Cron, KV State, Browser, and MCP tool in milliseconds." />
+  <title>slingrun — watch anything on the web without AWS or AI overkill</title>
+  <meta name="description" content="Fair-source (FSL-1.1-ALv2) deterministic workflow runtime for coders and coding agents. One TypeScript file -> Webhook, Cron, KV State, Browser scraper, Slack/Discord alerts, and remote MCP tool." />
+  <link rel="canonical" href="https://slingrun.com/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="slingrun" />
+  <meta property="og:title" content="slingrun — watch anything without AWS or AI overkill" />
+  <meta property="og:description" content="One TypeScript file -> Webhook, Cron, KV State, Browser scraper, Slack/Discord alerts, and remote HTTPS MCP tool. 0 AI tokens in prod." />
+  <meta property="og:url" content="https://slingrun.com/" />
+  <meta property="og:image" content="https://slingrun.com/og.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="slingrun — watch anything without AWS or AI overkill" />
+  <meta name="twitter:description" content="1 TypeScript file -> Webhook, Cron, KV State, Browser, and remote MCP tool in milliseconds. Fair source." />
+  <meta name="twitter:image" content="https://slingrun.com/og.svg" />
   <style>
     :root {
       color-scheme: dark;
@@ -491,12 +503,27 @@
     </section>
 
     <section id="cloud" style="border-bottom:none;">
+      <div class="sec-head">// pricing · no credit card to start</div>
+      <h2>Start free in 10 seconds. Upgrade only when you need heavy infra.</h2>
+      <div class="grid-3" style="grid-template-columns:1fr 1fr;margin-bottom:24px;">
+        <div class="cell">
+          <div class="cell-tag">FREE · LIVE NOW</div>
+          <h3 style="font-size:22px;font-family:var(--mono);margin-bottom:10px;">$0 <span style="font-size:12px;color:var(--fg-muted);font-weight:400;">/ forever · no card</span></h3>
+          <p>Up to 5 active watchers/workflows on Slingrun Cloud via <code>npx slingrun watch ... --deploy</code>, persistent KV state, scoped secrets, Slack/Discord alerts, and remote MCP endpoint. Or self-host unlimited on your own VPS.</p>
+        </div>
+        <div class="cell">
+          <div class="cell-tag" style="color:var(--amber);">PRO · BETA WAITLIST</div>
+          <h3 style="font-size:22px;font-family:var(--mono);margin-bottom:10px;">$19 <span style="font-size:12px;color:var(--fg-muted);font-weight:400;">/ mo</span></h3>
+          <p>Unlimited workflows, managed Playwright Chromium fleet + stealth proxies for JS-heavy sites, verified transactional email delivery, higher cron frequency, and longer run log retention.</p>
+        </div>
+      </div>
+
       <div class="waitlist">
         <div>
-          <div class="sec-head" style="margin-bottom:8px;">// slingrun cloud (beta)</div>
-          <h2 style="margin-bottom:10px;font-size:22px;">Fractional servers on demand.</h2>
+          <div class="sec-head" style="margin-bottom:8px;">// slingrun pro (beta)</div>
+          <h2 style="margin-bottom:10px;font-size:22px;">Want Pro limits or managed Playwright?</h2>
           <p style="margin:0;font-size:14px;line-height:1.55;color:var(--fg-dim);">
-            Keep the open-source core forever. Pay pennies per thousand runs when you want managed Playwright fleets, verified email delivery, and always-on remote MCP endpoints.
+            Drop your email to join the Pro beta. We onboard early teams personally and help you ship your first production watchers.
           </p>
         </div>
         <div>

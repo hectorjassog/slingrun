@@ -190,11 +190,42 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
 
   const FREE_TENANT_MAX_WORKFLOWS = 5;
 
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#09090b"/><rect x="3" y="3" width="58" height="58" rx="9" fill="none" stroke="#27272a" stroke-width="2"/><circle cx="18" cy="18" r="5" fill="#4ade80"/><text x="14" y="47" fill="#f4f4f5" font-family="ui-monospace,Menlo,monospace" font-size="24" font-weight="700">&gt;_</text></svg>`;
+
+const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#09090b"/><rect x="44" y="44" width="1112" height="542" rx="14" fill="#0e0e11" stroke="#27272a" stroke-width="2"/><circle cx="96" cy="106" r="10" fill="#4ade80"/><text x="122" y="114" fill="#f4f4f5" font-family="ui-monospace,Menlo,monospace" font-size="26" font-weight="700">slingrun</text><text x="96" y="245" fill="#f4f4f5" font-family="Inter,system-ui,sans-serif" font-size="60" font-weight="700">Watch anything on the web.</text><text x="96" y="315" fill="#71717a" font-family="Inter,system-ui,sans-serif" font-size="54" font-weight="700">Without AWS or AI overkill.</text><rect x="96" y="382" width="1008" height="74" rx="8" fill="#131317" stroke="#34343e" stroke-width="2"/><text x="124" y="428" fill="#4ade80" font-family="ui-monospace,Menlo,monospace" font-size="24">$ npx slingrun watch https://example.com --selector title --every 1h --deploy</text><text x="96" y="528" fill="#a1a1aa" font-family="ui-monospace,Menlo,monospace" font-size="22">1 TypeScript file  ·  Webhook + Cron + KV State + Browser + Remote MCP  ·  0 AI tokens</text></svg>`;
+
   const server = createServer(async (req, res) => {
     try {
+      const hostHeader = String(req.headers.host ?? "").toLowerCase();
+      if (hostHeader === "www.slingrun.com") {
+        res.writeHead(301, { location: `https://slingrun.com${req.url ?? "/"}` });
+        res.end();
+        return;
+      }
+
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
       const path = url.pathname;
       const effectiveBase = baseUrl || `http://${req.headers.host ?? "127.0.0.1"}`;
+
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/favicon.ico") {
+        res.writeHead(200, {
+          "content-type": "image/svg+xml",
+          "cache-control": "public, max-age=86400",
+          "content-length": Buffer.byteLength(FAVICON_SVG),
+        });
+        res.end(req.method === "HEAD" ? undefined : FAVICON_SVG);
+        return;
+      }
+
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/og.svg") {
+        res.writeHead(200, {
+          "content-type": "image/svg+xml",
+          "cache-control": "public, max-age=86400",
+          "content-length": Buffer.byteLength(OG_SVG),
+        });
+        res.end(req.method === "HEAD" ? undefined : OG_SVG);
+        return;
+      }
 
       if ((req.method === "GET" || req.method === "HEAD") && path === "/") {
         res.writeHead(200, {
