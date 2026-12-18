@@ -192,7 +192,7 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#09090b"/><g transform="translate(8, 13) scale(0.19)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g></svg>`;
 
-const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#09090b"/><rect x="44" y="44" width="1112" height="542" rx="14" fill="#0e0e11" stroke="#27272a" stroke-width="2"/><g transform="translate(94, 82) scale(0.18)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g><text x="154" y="110" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="30" font-weight="700" letter-spacing="-1.2">slingrun</text><text x="96" y="245" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="60" font-weight="700" letter-spacing="-1.8">Watch anything on the web.</text><text x="96" y="315" fill="#71717a" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="54" font-weight="700" letter-spacing="-1.5">Without AWS or AI overkill.</text><rect x="96" y="382" width="1008" height="74" rx="8" fill="#131317" stroke="#34343e" stroke-width="2"/><text x="124" y="428" fill="#4ade80" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="24">$ npx slingrun watch https://example.com --selector title --every 1h --deploy</text><text x="96" y="528" fill="#a1a1aa" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="22">1 TypeScript file  ·  Webhook + Cron + KV State + Browser + Remote MCP  ·  0 AI tokens</text></svg>`;
+const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#09090b"/><rect x="44" y="44" width="1112" height="542" rx="14" fill="#0e0e11" stroke="#27272a" stroke-width="2"/><g transform="translate(94, 82) scale(0.18)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g><text x="154" y="110" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="30" font-weight="700" letter-spacing="-1.2">slingrun</text><text x="96" y="245" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="60" font-weight="700" letter-spacing="-1.8">Watch anything on the web.</text><text x="96" y="315" fill="#71717a" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.4">Without cloud boilerplate or AI overkill.</text><rect x="96" y="382" width="1008" height="74" rx="8" fill="#131317" stroke="#34343e" stroke-width="2"/><text x="124" y="428" fill="#4ade80" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="24">$ npx slingrun watch https://example.com --selector title --every 1h --deploy</text><text x="96" y="528" fill="#a1a1aa" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="22">1 TypeScript file  ·  Webhook + Cron + KV State + Browser + Remote MCP  ·  0 AI tokens</text></svg>`;
 
   const server = createServer(async (req, res) => {
     try {
@@ -263,6 +263,12 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           "content-length": Buffer.byteLength(md),
         });
         res.end(req.method === "HEAD" ? undefined : md);
+        return;
+      }
+
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/vs/n8n-val-town-lambda") {
+        res.writeHead(301, { location: "/vs/alternatives" });
+        res.end();
         return;
       }
 

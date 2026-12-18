@@ -146,7 +146,7 @@ function saveCloudConfig(cfg: CloudConfig): void {
 
 function printHelp(): void {
   console.log(`
-Slingrun v0.5.0 — Watch anything & run deterministic workflows without AWS or AI overkill
+Slingrun v0.5.0 — Watch anything & run deterministic workflows without cloud boilerplate or AI overkill
 
 Usage:
   slingrun watch <url> [--selector <css>]              1-command watcher: generate, verify live & deploy

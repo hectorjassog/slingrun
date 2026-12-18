@@ -36,10 +36,10 @@ npm run slingrun -- mcp config
 
 ## Where Slingrun Fits (and Where It Doesn't)
 
-**AWS Lambda** gives you raw compute with too much glue. **Vercel** is for full web apps. **Slingrun** is for the deterministic code that runs in the background.
+**Traditional cloud functions** give you raw compute with too much glue. **Frontend hosts** are built for full web apps. **Slingrun** is for the deterministic code that runs in the background.
 
 * **Use Slingrun for:** orphan automation scripts (price/HN monitors, daily reports), lightweight micro-backends for personal/vibe-coded tools (`lead-intake`), and zero-hallucination MCP tools for Claude Code, Cursor, and Antigravity.
-* **Don't use Slingrun for:** full React/Next.js frontends (use Vercel / Cloudflare Pages), high-scale corporate microservices (use AWS / Cloud Run), or GPU/video jobs (use Modal).
+* **Don't use Slingrun for:** full React/Next.js frontends, high-scale corporate microservices on traditional cloud providers, or GPU/video jobs.
 
 ---
 

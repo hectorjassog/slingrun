@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>slingrun — watch anything on the web without AWS or AI overkill</title>
+  <title>slingrun — watch anything on the web without cloud boilerplate or AI overkill</title>
   <meta name="description" content="Fair-source (FSL-1.1-ALv2) deterministic workflow runtime for coders and coding agents. One TypeScript file -> Webhook, Cron, KV State, Browser scraper, Slack/Discord alerts, and remote MCP tool." />
   <link rel="canonical" href="https://slingrun.com/" />
   <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="slingrun" />
-  <meta property="og:title" content="slingrun — watch anything without AWS or AI overkill" />
+  <meta property="og:title" content="slingrun — watch anything without cloud boilerplate or AI overkill" />
   <meta property="og:description" content="One TypeScript file -> Webhook, Cron, KV State, Browser scraper, Slack/Discord alerts, and remote HTTPS MCP tool. 0 AI tokens in prod." />
   <meta property="og:url" content="https://slingrun.com/" />
   <meta property="og:image" content="https://slingrun.com/og.svg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="slingrun — watch anything without AWS or AI overkill" />
+  <meta name="twitter:title" content="slingrun — watch anything without cloud boilerplate or AI overkill" />
   <meta name="twitter:description" content="1 TypeScript file -> Webhook, Cron, KV State, Browser, and remote MCP tool in milliseconds. Fair source." />
   <meta name="twitter:image" content="https://slingrun.com/og.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -280,7 +280,7 @@
     @media (max-width: 820px) { .grid-3 { grid-template-columns: 1fr; } }
     .cell { background: var(--bg); padding: 22px; }
     .cell-tag { font-family: var(--mono); font-size: 12px; color: var(--green); margin-bottom: 10px; }
-    .cell h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+    .cell h3 { margin: 0 0 8px; font-family: var(--display); font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
     .cell p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--fg-dim); }
 
     /* Comparison Table */
@@ -345,7 +345,7 @@
       <div class="nav-links">
         <a href="#primitives">primitives</a>
         <a href="/guides">guides</a>
-        <a href="/vs/n8n-val-town-lambda">compare</a>
+        <a href="/vs/alternatives">compare</a>
         <a href="#cloud">cloud</a>
         <a class="pill" href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">github ↗</a>
       </div>
@@ -353,7 +353,7 @@
 
     <div class="hero">
       <div class="kicker">FAIR-SOURCE WATCHERS &amp; WORKFLOWS · 0 AI TOKENS IN PROD · 1 FILE</div>
-      <h1>Watch anything on the web.<br /><span class="dim">Without AWS—or AI overkill.</span></h1>
+      <h1>Watch anything on the web.<br /><span class="dim">Without cloud boilerplate—or AI overkill.</span></h1>
       <p class="sub">
         The checks you&rsquo;d love to run every day—competitor pricing, API uptime, HN mentions, new leads—but never set up because provisioning a server is too much work and a scheduled AI agent is overkill.
       </p>
@@ -465,19 +465,19 @@
         </thead>
         <tbody>
           <tr>
-            <td class="mono">AWS Lambda</td>
+            <td class="mono">Cloud Functions</td>
             <td>Raw serverless compute</td>
-            <td>IAM, EventBridge, DynamoDB, SES, ECS Playwright container</td>
+            <td>IAM roles, cloud schedulers, external DB, email relay, headless container</td>
             <td>Manual</td>
           </tr>
           <tr>
-            <td class="mono">Vercel</td>
+            <td class="mono">Frontend Hosts</td>
             <td>Full web apps &amp; frontends</td>
             <td>Requires full repo/app, external KV, external browser, bundle caps</td>
             <td>Manual</td>
           </tr>
           <tr>
-            <td class="mono">n8n / Zapier</td>
+            <td class="mono">Visual Workflow Builders</td>
             <td>Drag-and-drop GUI ops</td>
             <td>Visual node graphs — awkward for Git, diffs &amp; coding agents</td>
             <td>Add-on</td>
@@ -506,7 +506,7 @@
         <div class="cell">
           <div class="cell-tag" style="color:var(--amber);">// DON'T USE SLINGRUN FOR</div>
           <h3>Full web apps or heavy ML/video jobs</h3>
-          <p>Keep Next.js/React frontends on Vercel or Cloudflare Pages, corporate microservices on AWS/Cloud Run, and GPU jobs on Modal. We stay ruthlessly focused on deterministic workflows.</p>
+          <p>Keep Next.js/React frontends on frontend hosts, high-scale corporate microservices on traditional cloud providers, and GPU jobs on dedicated ML clouds. We stay ruthlessly focused on deterministic workflows.</p>
         </div>
       </div>
     </section>
@@ -549,9 +549,10 @@
       <span>slingrun.com · Fair Source (FSL-1.1-ALv2) · zero runtime dependencies</span>
       <span>
         <a href="/guides">guides</a> ·
-        <a href="/guides/stop-burning-ai-tokens-on-cron">0-token cron</a> ·
-        <a href="/guides/deploy-remote-mcp-server">remote mcp</a> ·
-        <a href="/vs/n8n-val-town-lambda">vs n8n/lambda</a> ·
+        <a href="/vs/alternatives">compare</a> ·
+        <a href="/terms">terms</a> ·
+        <a href="/privacy">privacy</a> ·
+        <a href="/aup">acceptable use</a> ·
         <a href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">github</a>
       </span>
     </footer>
