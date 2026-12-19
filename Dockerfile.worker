@@ -1,0 +1,8 @@
+FROM node:22-slim
+WORKDIR /worker
+COPY --chmod=644 package.json ./
+COPY dist/sdk ./sdk
+COPY dist/runtime/worker.js ./runtime/worker.js
+COPY --chmod=644 worker-entry.mjs ./
+USER node
+ENTRYPOINT ["node", "worker-entry.mjs"]

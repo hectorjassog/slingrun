@@ -1,40 +1,10 @@
-import { isIP } from "node:net";
+import { assertSafeHttpUrl, publicFetch } from "./outbound.ts";
+export { assertSafeHttpUrl };
 
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 
 export type BrowserEngine = "playwright" | "fetch-lite";
 
-export function assertSafeHttpUrl(rawUrl: string): URL {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`Disallowed URL protocol: ${parsed.protocol}`);
-  }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0") {
-    throw new Error(`Blocked outbound request to private/loopback host: ${parsed.hostname}`);
-  }
-  const ipVersion = isIP(host);
-  if (ipVersion === 4) {
-    const parts = host.split(".").map((p) => Number.parseInt(p, 10));
-    if (
-      parts[0] === 127 ||
-      parts[0] === 10 ||
-      parts[0] === 0 ||
-      (parts[0] === 169 && parts[1] === 254) ||
-      (parts[0] === 192 && parts[1] === 168) ||
-      (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
-    ) {
-      throw new Error(`Blocked outbound request to private/loopback host: ${parsed.hostname}`);
-    }
-  }
-  if (
-    ipVersion === 6 &&
-    (host === "::1" || host === "::" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80"))
-  ) {
-    throw new Error(`Blocked outbound request to private/loopback host: ${parsed.hostname}`);
-  }
-  return parsed;
-}
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -140,9 +110,8 @@ async function fetchHtmlLite(
   signal: AbortSignal,
 ): Promise<{ html: string; status: number }> {
   const timeoutSignal = AbortSignal.timeout(10_000);
-  const res = await fetch(url, {
+  const res = await publicFetch(url, {
     headers: { "user-agent": "slingrun-browser/0.3 (+https://slingrun.com)" },
-    redirect: "error",
     signal: AbortSignal.any([signal, timeoutSignal]),
   });
   const buf = Buffer.from(await res.arrayBuffer());
@@ -155,9 +124,10 @@ async function fetchHtmlLite(
 export async function runBrowserHtml(
   url: string,
   signal: AbortSignal,
+  hosted = false,
 ): Promise<{ html: string; engine: BrowserEngine; status: number }> {
   assertSafeHttpUrl(url);
-  const pw = await tryLoadPlaywright();
+  const pw = hosted ? null : await tryLoadPlaywright();
   if (pw) {
     const browser = await pw.chromium.launch({ headless: true });
     try {
@@ -185,9 +155,10 @@ export async function runBrowserScrape(
   url: string,
   selectors: Record<string, string>,
   signal: AbortSignal,
+  hosted = false,
 ): Promise<{ data: Record<string, string | null>; engine: BrowserEngine; status: number }> {
   assertSafeHttpUrl(url);
-  const pw = await tryLoadPlaywright();
+  const pw = hosted ? null : await tryLoadPlaywright();
   if (pw) {
     const browser = await pw.chromium.launch({ headless: true });
     try {

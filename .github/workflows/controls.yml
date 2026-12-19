@@ -1,0 +1,29 @@
+name: Isolation regressions
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck && npm run build
+      - run: docker build -f Dockerfile.worker -t slingrun-worker:ci .
+      - run: npm test
+        env:
+          SLINGRUN_WORKER_IMAGE: slingrun-worker:ci
+      - name: Check worker cleanup
+        run: |
+          for i in {1..10}; do
+            jobs=$(docker ps -aq --filter name=slingrun-job-)
+            if [ -z "$jobs" ]; then exit 0; fi
+            sleep 1
+          done
+          exit 1

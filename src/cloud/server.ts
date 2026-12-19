@@ -1,5 +1,6 @@
+import { BusyError, WorkerPool } from "../runtime/isolation.ts";
 import { VERSION } from "../version.ts";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
@@ -27,6 +28,14 @@ const DEMO_WORKFLOW_PATH = resolve(
 );
 
 const TENANT_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
+const MAX_BODY_BYTES = 512_000;
+class BodyLimitError extends Error {
+  limit: number;
+  constructor(limit: number) {
+    super(`Request exceeds ${limit} byte limit`);
+    this.limit = limit;
+  }
+}
 const MAX_SOURCE_BYTES = 256 * 1024;
 
 export interface CloudServerOptions {
@@ -56,20 +65,31 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
-function readBody(req: IncomingMessage, maxBytes = 512_000): Promise<string> {
+function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> {
   return new Promise((resolvePromise, rejectPromise) => {
+    if (Number(req.headers["content-length"]) > maxBytes) {
+      req.resume();
+      rejectPromise(new BodyLimitError(maxBytes));
+      return;
+    }
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (chunk: Buffer) => {
+      if (size > maxBytes) return;
       size += chunk.length;
       if (size > maxBytes) {
-        rejectPromise(new Error(`Request body exceeds ${maxBytes} byte limit`));
-        req.destroy();
+        chunks.length = 0;
+        rejectPromise(new BodyLimitError(maxBytes));
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolvePromise(Buffer.concat(chunks).toString("utf-8")));
+    req.on("end", () => {
+      if (size > maxBytes) return;
+      try {
+        resolvePromise(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks)));
+      } catch { rejectPromise(new SyntaxError("Invalid UTF-8")); }
+    });
     req.on("error", rejectPromise);
   });
 }
@@ -81,7 +101,24 @@ function extractBearer(req: IncomingMessage): string | null {
   return tok.length > 0 ? tok : null;
 }
 
-export function startCloudServer(options: CloudServerOptions = {}): Promise<RunningCloudServer> {
+export async function startCloudServer(options: CloudServerOptions = {}): Promise<RunningCloudServer> {
+  const bindHost = options.host ?? "127.0.0.1";
+  const isLoopbackHost = ["127.0.0.1", "localhost", "::1"].includes(bindHost);
+  const image = process.env.SLINGRUN_WORKER_IMAGE;
+  const pool = new WorkerPool(image);
+  const demoPool = new WorkerPool();
+  const localDevelopment = isLoopbackHost && !options.publicUrl && process.env.NODE_ENV !== "production";
+  let executionEnabled = !!image || localDevelopment;
+  if (image && !localDevelopment) {
+    try {
+      // Verify the configured engine with a fixed, bundled workflow before accepting tenants.
+      await inspectWorkflowFile(resolve(PROJECT_ROOT, "examples/calc-metrics.ts"), pool, "startup");
+    } catch {
+      executionEnabled = false;
+      console.warn("Hosted execution paused. Check the worker engine and preloaded image.");
+    }
+  }
+  const hosting = !executionEnabled ? "paused" : image ? "isolated" : "local-trusted";
   const dataDir = resolve(options.dataDir ?? ".slingrun-cloud");
   const tenantsDir = join(dataDir, "tenants");
   mkdirSync(tenantsDir, { recursive: true });
@@ -101,6 +138,14 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       metadata_json TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (tenant, workflow_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS webhook_keys (
+      tenant TEXT NOT NULL, workflow_id TEXT NOT NULL, secret TEXT NOT NULL,
+      PRIMARY KEY (tenant, workflow_id)
+    );
+    CREATE TABLE IF NOT EXISTS webhook_receipts (
+      signature TEXT PRIMARY KEY, expires INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS waitlist (
@@ -204,31 +249,34 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
   }
 
   const cron = new CronScheduler(listAllScheduledWorkflows(), (wf) => {
+    if (!executionEnabled) return;
     void executeWorkflowFile({
+      pool,
       filePath: wf.filePath,
       workflowId: wf.id,
       input: wf.trigger.defaultInput ?? {},
       trigger: "cron",
       timeoutMs: wf.timeoutMs,
       store: runtimeStore,
-    });
+    }).catch(err => console.warn("Cron execution skipped", err instanceof BusyError ? "capacity" : "worker unavailable"));
   });
 
-  const bindHost = options.host ?? "127.0.0.1";
-  const isLoopbackHost = bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1";
   let baseUrl = options.publicUrl ?? "";
 
   // Simple in-memory per-IP rate limiter (sliding window) for public endpoints
   const ipHits = new Map<string, { count: number; resetAt: number }>();
   function checkRateLimit(req: IncomingMessage, bucket: string, maxRequests: number, windowMs = 60_000): boolean {
-    const ip =
-      String(req.headers["fly-client-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "unknown")
-        .split(",")[0]
-        .trim();
-    const key = `${bucket}:${ip}`;
+    const ip = process.env.FLY_APP_NAME && req.headers["fly-client-ip"]
+      ? String(req.headers["fly-client-ip"])
+      : req.socket.remoteAddress ?? "unknown";
+    const key = bucket.startsWith("hook:") ? bucket : `${bucket}:${ip}`;
     const now = Date.now();
     const entry = ipHits.get(key);
     if (!entry || now > entry.resetAt) {
+      if (ipHits.size >= 10000) {
+        for (const [id, hit] of ipHits) if (hit.resetAt <= now) ipHits.delete(id);
+        if (ipHits.size >= 10000) return false;
+      }
       ipHits.set(key, { count: 1, resetAt: now + windowMs });
       return true;
     }
@@ -254,6 +302,10 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
 
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
       const path = url.pathname;
+      if (!executionEnabled && (path === "/v1/deploy" || path.startsWith("/t/") || path.startsWith("/v1/auth/"))) {
+        sendJson(res, 503, { error: "Tenant execution paused. Configure isolated workers before enabling hosting." });
+        return;
+      }
       const effectiveBase = baseUrl || `http://${req.headers.host ?? "127.0.0.1"}`;
 
       if ((req.method === "GET" || req.method === "HEAD") && path === "/favicon.ico") {
@@ -334,7 +386,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
       }
 
       if (req.method === "GET" && path === "/health") {
-        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: VERSION });
+        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: VERSION, hosting });
         return;
       }
 
@@ -453,11 +505,11 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         }
         const t0 = Date.now();
         try {
-          const resScrape = await runBrowserScrape(
+          const resScrape = await demoPool.run("watch", () => runBrowserScrape(
             targetUrl,
             { value: selector },
-            AbortSignal.timeout(8_000),
-          );
+            AbortSignal.timeout(8_000), true,
+          ));
           const durationMs = Date.now() - t0;
           const healthy = resScrape.status >= 200 && resScrape.status < 300;
           const extracted = healthy ? resScrape.data.value?.trim() || null : null;
@@ -484,6 +536,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
                   : `Target returned HTTP ${resScrape.status}. Check the URL before deploying.` }),
           });
         } catch (err) {
+          if (err instanceof BusyError) throw err;
           sendJson(res, 422, {
             ok: false,
             url: targetUrl,
@@ -511,6 +564,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         }
         const record = await executeWorkflowFile({
           filePath: DEMO_WORKFLOW_PATH,
+          pool: demoPool,
           workflowId: "demo:calc-metrics",
           input,
           dryRun: true,
@@ -550,6 +604,10 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
 
       // Zero-friction instant free-tier provisioning (strictly rate-limited per IP)
       if (req.method === "POST" && path === "/v1/auth/instant") {
+        if (!localDevelopment && process.env.SLINGRUN_ALLOW_INSTANT !== "1") {
+          sendJson(res, 403, { error: "Instant signup is paused. Ask the operator for access." });
+          return;
+        }
         if (!checkRateLimit(req, "instant-auth", 3, 24 * 60 * 60_000)) {
           sendJson(res, 429, {
             error: "Daily free-tier provisioning limit reached for this IP. Reuse your saved ~/.slingrun/config.json token.",
@@ -588,7 +646,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           sendJson(res, 400, { error: "workflowId, key, and value are required" });
           return;
         }
-        validateWorkflowId(wfId);
+        try { validateWorkflowId(wfId); } catch { sendJson(res, 400, { error: "Invalid workflow ID" }); return; }
         runtimeStore.setSecret(`${tenant}:${wfId}`, key, value);
         sendJson(res, 200, { ok: true, tenant, workflowId: wfId, key });
         return;
@@ -596,7 +654,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
 
       if (req.method === "POST" && path === "/v1/auth/register") {
         const requiredSecret = process.env.SLINGRUN_CLOUD_SIGNUP_SECRET;
-        if (!isLoopbackHost && !requiredSecret) {
+        if (!localDevelopment && !requiredSecret) {
           sendJson(res, 403, {
             error: "Open registration is disabled on non-loopback hosts. Set SLINGRUN_CLOUD_SIGNUP_SECRET.",
           });
@@ -658,8 +716,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           return;
         }
         if (Buffer.byteLength(body.source, "utf-8") > MAX_SOURCE_BYTES) {
-          sendJson(res, 413, { error: `Workflow source exceeds ${MAX_SOURCE_BYTES} bytes` });
-          return;
+          throw new BodyLimitError(MAX_SOURCE_BYTES);
         }
 
         const tenantDir = join(tenantsDir, tenant);
@@ -669,10 +726,13 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
 
         let meta: WorkflowMetadata;
         try {
-          meta = await inspectWorkflowFile(stagingPath);
+          meta = await inspectWorkflowFile(stagingPath, pool, tenant);
           validateWorkflowId(meta.id);
+          if (!meta.trigger || typeof meta.trigger !== "object" || typeof meta.description !== "string" ||
+              typeof meta.timeoutMs !== "number" || !Number.isFinite(meta.timeoutMs)) throw Error("Invalid workflow metadata");
           if (meta.trigger.cron) validateCron(meta.trigger.cron);
         } catch (err) {
+          if (err instanceof BusyError) throw err;
           sendJson(res, 422, {
             error: `Workflow validation failed: ${err instanceof Error ? err.message : String(err)}`,
           });
@@ -746,6 +806,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         const wfs = listTenantWorkflows(tenant);
         const byId = new Map(wfs.map((wf) => [wf.id, wf]));
         const { status, payload } = await handleMcpMessage(rpcBody, byId, runtimeStore, {
+          pool,
           stateNamespacePrefix: tenant,
         });
         if (payload === null) {
@@ -757,16 +818,56 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         return;
       }
 
+      if (path === "/v1/webhook-key" && (req.method === "POST" || req.method === "DELETE")) {
+        const tenant = authenticate(req);
+        if (!tenant) return sendJson(res, 401, { error: "Unauthorized" });
+        const id = url.searchParams.get("workflowId") ?? "";
+        if (!getTenantWorkflow(tenant, id)) return sendJson(res, 404, { error: "Unknown workflow" });
+        res.setHeader("cache-control", "no-store");
+        if (req.method === "DELETE") {
+          db.prepare("DELETE FROM webhook_keys WHERE tenant=? AND workflow_id=?").run(tenant, id);
+          return sendJson(res, 200, { ok: true });
+        }
+        const secret = randomBytes(32).toString("hex");
+        db.prepare("INSERT OR REPLACE INTO webhook_keys VALUES (?,?,?)").run(tenant, id, secret);
+        return sendJson(res, 200, { secret });
+      }
+
       // Per-tenant Webhook endpoint: POST /t/:tenant/run/:id
       const runMatch = path.match(/^\/t\/([a-z0-9-]+)\/run\/([a-z0-9_-]+)$/);
       if (runMatch && req.method === "POST") {
         const [, tenant, workflowId] = runMatch;
+        const owner = authenticate(req) === tenant;
+        const signature = String(req.headers["x-slingrun-signature"] ?? "");
+        const timestamp = String(req.headers["x-slingrun-timestamp"] ?? "");
+        const nonce = String(req.headers["x-slingrun-nonce"] ?? "");
+        const now = Math.floor(Date.now() / 1000);
+        if (!owner && (req.headers.authorization !== undefined || !/^[a-f0-9]{64}$/.test(signature) ||
+            !/^[0-9]{10}$/.test(timestamp) || Math.abs(now - Number(timestamp)) > 300 ||
+            !/^[a-zA-Z0-9_-]{16,80}$/.test(nonce))) {
+          return sendJson(res, 401, { error: "Owner bearer token or signed webhook required" });
+        }
+        const raw = await readBody(req);
+        if (!owner) {
+          const key = db.prepare("SELECT secret FROM webhook_keys WHERE tenant=? AND workflow_id=?")
+            .get(tenant, workflowId) as { secret: string } | undefined;
+          const expected = createHmac("sha256", key?.secret ?? "").update([timestamp, nonce, "POST", req.url, raw].join("\n")).digest();
+          if (!key || !timingSafeEqual(expected, Buffer.from(signature, "hex"))) {
+            return sendJson(res, 401, { error: "Invalid webhook signature" });
+          }
+          db.prepare("DELETE FROM webhook_receipts WHERE expires < ?").run(now);
+          if (!db.prepare("INSERT OR IGNORE INTO webhook_receipts VALUES (?,?)").run(signature, Number(timestamp) + 300).changes) {
+            return sendJson(res, 409, { error: "Webhook already received" });
+          }
+        }
+        if (!checkRateLimit(req, "hook:" + tenant + ":" + workflowId, 60)) {
+          return sendJson(res, 429, { error: "Webhook rate limit exceeded" });
+        }
         const wf = getTenantWorkflow(tenant, workflowId);
         if (!wf || wf.trigger.webhook === false) {
           sendJson(res, 404, { error: `Workflow "${workflowId}" not found for tenant "${tenant}"` });
           return;
         }
-        const raw = await readBody(req);
         let input: unknown;
         try {
           input = raw.trim() ? JSON.parse(raw) : (wf.trigger.defaultInput ?? {});
@@ -777,6 +878,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         const dryRun = url.searchParams.get("dryRun") === "true";
         const record = await executeWorkflowFile({
           filePath: wf.filePath,
+          pool,
           workflowId: `${tenant}:${wf.id}`,
           input,
           dryRun,
@@ -784,8 +886,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           timeoutMs: wf.timeoutMs,
           store: runtimeStore,
         });
-        const authedTenant = authenticate(req);
-        if (authedTenant === tenant) {
+        if (owner) {
           sendJson(res, record.status === "ok" ? 200 : 422, { ...record, workflowId: wf.id, tenant });
         } else {
           sendJson(res, record.status === "ok" ? 200 : 422, {
@@ -793,8 +894,6 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
             tenant,
             workflowId: wf.id,
             status: record.status,
-            output: record.output,
-            error: record.error,
             durationMs: record.durationMs,
           });
         }
@@ -803,7 +902,16 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
 
       sendJson(res, 404, { error: `Route not found: ${req.method} ${path}` });
     } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      if (err instanceof BodyLimitError) {
+        res.setHeader("connection", "close");
+        sendJson(res, 413, { error: err.message, limitBytes: err.limit });
+      } else if (err instanceof BusyError) {
+        sendJson(res, 429, { error: err.message });
+      } else if (err instanceof SyntaxError) {
+        sendJson(res, 400, { error: "Invalid JSON request body" });
+      } else {
+        sendJson(res, 500, { error: "Internal service error" });
+      }
     }
   });
 

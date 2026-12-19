@@ -1,6 +1,6 @@
 {
   "name": "slingrun",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Fair-source deterministic workflow runtime for coders and coding agents. One file -> Webhook, Cron, KV State, Browser, and MCP tool.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -29,6 +29,8 @@
     "site",
     "SKILL.md",
     "README.md",
+    "SECURITY.md",
+    "DEPLOY.md",
     "LICENSE"
   ],
   "scripts": {
@@ -39,7 +41,7 @@
     "demo": "node ./bin/slingrun.mjs demo",
     "dev": "node ./bin/slingrun.mjs dev examples",
     "cloud": "node ./bin/slingrun.mjs cloud",
-    "test": "node --no-warnings --experimental-strip-types --test tests/slingrun.test.ts"
+    "test": "node --no-warnings --experimental-strip-types --test tests/slingrun.test.ts tests/controls.test.ts"
   },
   "engines": {
     "node": ">=22.15.0"

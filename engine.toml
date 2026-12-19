@@ -1,0 +1,8 @@
+app = "slingrun-prod-engine"
+primary_region = "iad"
+[build]
+dockerfile = "Dockerfile.engine"
+[[vm]]
+memory = "1gb"
+cpu_kind = "shared"
+cpus = 1

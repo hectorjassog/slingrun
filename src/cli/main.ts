@@ -444,7 +444,7 @@ async function main(): Promise<void> {
       if (deployed) {
         console.log(`✓ Live on Slingrun Cloud (0 AI tokens / run)`);
         if (deployed.cron) console.log(`  Schedule: ${String(deployed.cron)} (active)`);
-        console.log(`  Webhook:  ${String(deployed.webhookUrl)}`);
+        console.log(`  Webhook (owner bearer or signature required):  ${String(deployed.webhookUrl)}`);
         console.log(`  MCP Tool: ${String(deployed.mcpUrl)}`);
       } else {
         console.log(`  Next: npx slingrun test ${filePath} --dry-run`);
@@ -682,7 +682,7 @@ export default defineWorkflow({
       console.log("");
       console.log("✓ Live on Slingrun Cloud (0 AI tokens / run)");
       console.log(`  Schedule: ${cron} (active)`);
-      console.log(`  Webhook:  ${String(deployedInfo.webhookUrl)}`);
+      console.log(`  Webhook (owner bearer or signature required):  ${String(deployedInfo.webhookUrl)}`);
       console.log(`  MCP Tool: ${String(deployedInfo.mcpUrl)}`);
     } else {
       console.log("");
@@ -1085,10 +1085,10 @@ export default defineWorkflow({
         const webhookUrl = String(item.webhookUrl);
         const mcpUrl = String(item.mcpUrl);
         console.log(`✓ Deployed ${String(item.id)}`);
-        console.log(`  Webhook:     ${webhookUrl}`);
+        console.log(`  Webhook (owner bearer or signature required):     ${webhookUrl}`);
         console.log(`  MCP:         ${mcpUrl}`);
         if (item.cron) console.log(`  Cron:        ${String(item.cron)} (active)`);
-        console.log(`  Test now:    curl -X POST ${webhookUrl} -H "content-type: application/json" -d '{}'`);
+        console.log(`  Test now:    curl -X POST ${webhookUrl} -H "Authorization: Bearer $SLINGRUN_TOKEN" -H "content-type: application/json" -d '{}'`);
         console.log(`  Claude Code: claude mcp add --transport http slingrun ${mcpUrl} --header "Authorization: Bearer ${token}"`);
       }
     }

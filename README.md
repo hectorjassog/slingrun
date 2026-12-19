@@ -72,6 +72,8 @@ npm run slingrun -- mcp config
 
 ## Slingrun Cloud (Self-Host or Managed)
 
+Cloud webhooks require owner authentication or a workflow signature. Hosted jobs require isolated workers. See [security and migration](SECURITY.md). Use the loopback example only with trusted code.
+
 Run the multi-tenant Cloud Control Plane + `slingrun.com` landing page locally or deploy via Docker/Fly.io (see [DEPLOY.md](./DEPLOY.md)):
 
 ```bash

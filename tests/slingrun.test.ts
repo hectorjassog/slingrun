@@ -1,3 +1,4 @@
+import { fixture } from "./transport.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
@@ -481,7 +482,7 @@ describe("Slingrun Cloud MVP", () => {
       // 5. Execute deployed webhook
       const hook = await fetch(depJson.webhookUrl, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ n: 21 }),
       });
       assert.equal(hook.status, 200);
@@ -589,12 +590,12 @@ describe("Watcher release regressions", () => {
     const dir = mkdtempSync(join(tmpdir(), "slingrun-watch-"));
     try {
       const mock = join(dir, "fixture.mjs");
-      writeFileSync(mock, `globalThis.fetch = async url => {
-        if (!String(url).startsWith("https://example.com/")) throw Error("Unexpected deployment");
-        return new Response("<title>Example</title><h1>Heading</h1>", {
-          status: String(url).includes("missing") ? 404 : 200
-        });
-      };`);
+      writeFileSync(mock, `import { fixture } from "${new URL("./transport.mjs", import.meta.url)}";
+        globalThis.fetch = async () => { throw Error("Unexpected deployment"); };
+        fixture(url => {
+          if (url.host !== "example.com") throw Error("Unexpected destination");
+          return { html: "<title>Example</title><h1>Heading</h1>", status: url.pathname.includes("missing") ? 404 : 200 };
+        });`);
       const run = (url: string, selector: string, ...flags: string[]) =>
         spawnSync(process.execPath, [BIN_PATH, "watch", url, "--selector", selector, "--json", ...flags], {
           cwd: dir, encoding: "utf8", env: { ...process.env, HOME: dir, NODE_OPTIONS: "--import=" + mock },
@@ -631,6 +632,8 @@ describe("Watcher release regressions", () => {
     db.close();
     const cloud = await startCloudServer({ port: 0, dataDir: dir });
     const request = globalThis.fetch;
+    let page = { html: "", status: 200 };
+    const restore = fixture(() => page);
     try {
       const url = "https://shop.example/";
       const suggestions = async () => (await (await request(cloud.url + "/v1/selectors/suggest?url=" + encodeURIComponent(url))).json()).suggestions;
@@ -640,7 +643,7 @@ describe("Watcher release regressions", () => {
         [200, "<script>let html = '<title>fake</title>'</script>", false],
         [200, "<title>Real page</title>", true],
       ] as const) {
-        globalThis.fetch = async () => new Response(html, { status });
+        page = { html, status };
         const result = await (await request(cloud.url + "/v1/demo/watch", {
           method: "POST", body: JSON.stringify({ url, selector: "title" }),
         })).json();
@@ -652,7 +655,7 @@ describe("Watcher release regressions", () => {
       }
       assert.equal((await (await request(cloud.url + "/health")).json()).version, VERSION);
     } finally {
-      globalThis.fetch = request;
+      restore();
       await cloud.close();
       rmSync(dir, { recursive: true, force: true });
     }

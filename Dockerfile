@@ -1,4 +1,6 @@
-FROM node:22.15-slim
+FROM docker:28-cli AS client
+FROM node:22-slim
+COPY --from=client /usr/local/bin/docker /usr/local/bin/docker
 
 WORKDIR /app
 
@@ -19,4 +21,5 @@ ENV SLINGRUN_DATA_DIR=/data
 
 EXPOSE 4200
 
-CMD ["sh", "-c", "node ./bin/slingrun.mjs cloud --host 0.0.0.0 --port ${PORT} --data-dir ${SLINGRUN_DATA_DIR} ${SLINGRUN_PUBLIC_URL:+--public-url $SLINGRUN_PUBLIC_URL}"]
+COPY cloud-entry.sh ./
+ENTRYPOINT ["sh","/app/cloud-entry.sh"]

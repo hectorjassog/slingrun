@@ -1,0 +1,8 @@
+*
+!package.json
+!worker-entry.mjs
+!dist/
+!dist/sdk/
+!dist/sdk/**
+!dist/runtime/
+!dist/runtime/worker.js

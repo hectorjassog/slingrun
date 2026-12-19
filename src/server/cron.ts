@@ -121,13 +121,15 @@ export class CronScheduler {
 
   start(): void {
     if (this.timer) return;
+    // Do not backfill the partially elapsed minute on process startup.
+    this.lastTickMinute = Math.floor(Date.now() / 60_000);
     this.timer = setInterval(() => {
       try {
         this.tick(new Date());
       } catch {
         // Never crash the host server from a scheduler tick
       }
-    }, 10_000);
+    }, 1_000);
     this.timer.unref();
   }
 

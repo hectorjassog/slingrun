@@ -1,3 +1,5 @@
+import { isolatedWorker, type WorkerPool } from "./isolation.ts";
+import { publicFetch } from "./outbound.ts";
 import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -37,6 +39,7 @@ export interface ExecuteOptions {
   trigger?: RunRecord["trigger"];
   timeoutMs?: number;
   store?: SlingrunStore;
+  pool?: WorkerPool;
 }
 
 function buildSandboxArgs(workflowFilePath: string): string[] {
@@ -58,10 +61,14 @@ function minimalEnv(): Record<string, string> {
   };
 }
 
-export function inspectWorkflowFile(filePath: string): Promise<WorkflowMetadata> {
+export function inspectWorkflowFile(filePath: string, pool?: WorkerPool, owner = "local"): Promise<WorkflowMetadata> {
+  return pool ? pool.run(owner, () => inspect(filePath, pool.image)) : inspect(filePath);
+}
+
+function inspect(filePath: string, image?: string): Promise<WorkflowMetadata> {
   const absPath = realpathSync(resolve(filePath));
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = fork(WORKER_PATH, [], {
+    const child = image ? isolatedWorker(image, absPath) : fork(WORKER_PATH, [], {
       execArgv: buildSandboxArgs(absPath),
       env: minimalEnv(),
       stdio: ["ignore", "ignore", "pipe", "ipc"],
@@ -70,13 +77,14 @@ export function inspectWorkflowFile(filePath: string): Promise<WorkflowMetadata>
     let settled = false;
     let stderr = "";
     child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderr.length < 8_192) stderr += chunk.toString();
+      if (!image && stderr.length < 8_192) stderr += chunk.toString();
     });
 
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      child.kill("SIGKILL");
+      if ("terminate" in child && typeof child.terminate === "function") child.terminate();
+      else child.kill("SIGKILL");
       rejectPromise(new Error(`Timed out inspecting workflow "${absPath}"`));
     }, 5_000);
 
@@ -88,14 +96,16 @@ export function inspectWorkflowFile(filePath: string): Promise<WorkflowMetadata>
     });
 
     child.on("message", (msg: { type: string; ok?: boolean; metadata?: WorkflowMetadata; error?: string }) => {
-      if (msg.type !== "inspect_result" || settled) return;
+      if (!msg || msg.type !== "inspect_result" || settled) return;
       settled = true;
       clearTimeout(timer);
+      if ("terminate" in child && typeof child.terminate === "function") child.terminate();
+      else child.kill("SIGKILL");
       if (msg.ok && msg.metadata) resolvePromise(msg.metadata);
       else rejectPromise(new Error(msg.error ?? "Failed to inspect workflow"));
     });
 
-    child.on("exit", (code) => {
+    child.on(image ? "close" : "exit", (code: number | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -113,6 +123,12 @@ export function inspectWorkflowFile(filePath: string): Promise<WorkflowMetadata>
 }
 
 export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord> {
+  const pool = options.pool;
+  const owner = options.workflowId?.split(":")[0] ?? "local";
+  return pool ? pool.run(owner, () => execute(options, pool.image)) : execute(options);
+}
+
+function execute(options: ExecuteOptions, image?: string): Promise<RunRecord> {
   const absPath = realpathSync(resolve(options.filePath));
   const runId = `run_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const trigger = options.trigger ?? "cli";
@@ -129,7 +145,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
   const dryRunOverlay = new Map<string, unknown | typeof DELETED>();
 
   return new Promise((resolvePromise) => {
-    const child = fork(WORKER_PATH, [], {
+    const child = image ? isolatedWorker(image, absPath) : fork(WORKER_PATH, [], {
       execArgv: buildSandboxArgs(absPath),
       env: minimalEnv(),
       stdio: ["ignore", "ignore", "pipe", "ipc"],
@@ -138,7 +154,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
     let settled = false;
     let stderr = "";
     child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderr.length < 8_192) stderr += chunk.toString();
+      if (!image && stderr.length < 8_192) stderr += chunk.toString();
     });
 
     const finalize = (partial: {
@@ -152,7 +168,8 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
       clearTimeout(timer);
       abortController.abort();
       if (child.exitCode === null && !child.killed) {
-        child.kill("SIGKILL");
+        if ("terminate" in child && typeof child.terminate === "function") child.terminate();
+        else child.kill("SIGKILL");
       }
       const record: RunRecord = {
         id: runId,
@@ -190,6 +207,8 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
       });
     });
 
+    let calls = 0;
+    let inFlight = 0;
     child.on(
       "message",
       async (msg: {
@@ -203,7 +222,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
         output?: unknown;
         error?: string;
       }) => {
-        if (settled) return;
+        if (settled || !msg) return;
 
         if (msg.type === "log" && msg.entry) {
           if (logs.length < 200) logs.push(msg.entry);
@@ -211,6 +230,11 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
         }
 
         if (msg.type === "rpc_request" && msg.rpcId != null && msg.method) {
+          if (++calls > 128 || inFlight >= 4) {
+            finalize({ workflowId: boundWorkflowId, status: "error", output: null, error: "Workflow operation limit reached" });
+            return;
+          }
+          inFlight++;
           try {
             const result = await handleRpc(msg.method, msg.params ?? {}, {
               workflowId: boundWorkflowId,
@@ -220,6 +244,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
               deletedSentinel: DELETED,
               logs,
               effects,
+              hosted: !!options.pool,
               signal: abortController.signal,
             });
             if (!settled && child.connected) {
@@ -234,7 +259,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
                 error: err instanceof Error ? err.message : String(err),
               });
             }
-          }
+          } finally { inFlight--; }
           return;
         }
 
@@ -249,7 +274,7 @@ export function executeWorkflowFile(options: ExecuteOptions): Promise<RunRecord>
       },
     );
 
-    child.on("exit", (code) => {
+    child.on(image ? "close" : "exit", (code: number | null) => {
       if (settled) return;
       finalize({
         workflowId: boundWorkflowId,
@@ -282,6 +307,7 @@ async function handleRpc(
     deletedSentinel: symbol;
     logs: LogEntry[];
     effects: EffectRecord[];
+    hosted: boolean;
     signal: AbortSignal;
   },
 ): Promise<unknown> {
@@ -348,11 +374,10 @@ async function handleRpc(
       }
 
       const payload = channel === "discord" ? { content: text } : { text };
-      const res = await fetch(webhookUrl, {
+      const res = await publicFetch(webhookUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
-        redirect: "error",
         signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(10_000)]),
       });
       if (!res.ok) {
@@ -390,7 +415,7 @@ async function handleRpc(
       const resendKey = process.env.RESEND_API_KEY;
       if (resendKey) {
         const from = process.env.SLINGRUN_EMAIL_FROM ?? "Slingrun <onboarding@resend.dev>";
-        const res = await fetch("https://api.resend.com/emails", {
+        const res = await publicFetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
             authorization: `Bearer ${resendKey}`,
@@ -446,7 +471,7 @@ async function handleRpc(
     case "browser.scrape": {
       const url = String(params.url);
       const selectors = (params.selectors ?? {}) as Record<string, string>;
-      const res = await runBrowserScrape(url, selectors, ctx.signal);
+      const res = await runBrowserScrape(url, selectors, ctx.signal, ctx.hosted);
       ctx.effects.push({
         type: "http.fetch",
         status: "applied",
@@ -456,7 +481,7 @@ async function handleRpc(
     }
     case "browser.html": {
       const url = String(params.url);
-      const res = await runBrowserHtml(url, ctx.signal);
+      const res = await runBrowserHtml(url, ctx.signal, ctx.hosted);
       ctx.effects.push({
         type: "http.fetch",
         status: "applied",
@@ -480,11 +505,10 @@ async function handleRpc(
 
       const timeoutSignal = AbortSignal.timeout(10_000);
       const combinedSignal = AbortSignal.any([ctx.signal, timeoutSignal]);
-      const res = await fetch(url, {
+      const res = await publicFetch(url, {
         method: methodName,
         headers: init.headers,
         body: init.body,
-        redirect: "error",
         signal: combinedSignal,
       });
 

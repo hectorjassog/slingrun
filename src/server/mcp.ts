@@ -1,3 +1,4 @@
+import type { WorkerPool } from "../runtime/isolation.ts";
 import { VERSION } from "../version.ts";
 import { createInterface } from "node:readline";
 import { executeWorkflowFile } from "../runtime/sandbox.ts";
@@ -24,7 +25,7 @@ export async function handleMcpMessage(
   body: unknown,
   byId: Map<string, WorkflowMetadata>,
   store: SlingrunStore,
-  options: { stateNamespacePrefix?: string } = {},
+  options: { stateNamespacePrefix?: string; pool?: WorkerPool } = {},
 ): Promise<McpResponse> {
   if (!isPlainObject(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
     return {
@@ -104,6 +105,7 @@ export async function handleMcpMessage(
 
     const record = await executeWorkflowFile({
       filePath: wf.filePath,
+      pool: options.pool,
       workflowId: scopedId,
       input: args,
       trigger: "mcp",

@@ -8,6 +8,9 @@ primary_region = "iad"
   PORT = "4200"
   SLINGRUN_DATA_DIR = "/data"
   SLINGRUN_PUBLIC_URL = "https://slingrun.com"
+  DOCKER_HOST = "tcp://slingrun-prod-engine.internal:2376"
+  DOCKER_TLS_VERIFY = "1"
+  SLINGRUN_WORKER_IMAGE = "slingrun-worker:0.6.2"
 
 [http_service]
   internal_port = 4200

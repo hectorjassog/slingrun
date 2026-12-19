@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.6.2
+
+**Breaking change for hosted webhook callers.** Existing URLs now require the owner bearer token or a scoped signature. Follow [the migration guide](SECURITY.md) before upgrading. Signed delivery returns a receipt without workflow output. Keys support rotation and revocation.
+
+- Public controllers require isolated workers for tenant code. Inspection and execution share per-tenant and global limits. A failed startup check pauses hosting. Local loopback development is for trusted code.
+- Cloud page extraction uses static HTML. HTTP and notification destinations are checked before connecting. Redirects are disabled and response sizes are bounded.
+- Oversized requests return JSON with HTTP 413. Cron no longer runs the partial minute on startup.
+- Self-hosters should review [deployment and rollback](DEPLOY.md), including the separate opt-in for instant registration.
+
 ## 0.6.1
 
 ### Watchers
