@@ -1,3 +1,6 @@
+import { PUBLIC_RECIPES, getPublicRecipe } from "./recipes.ts";
+import type { PublicRecipe } from "./recipes.ts";
+
 export interface GuidePage {
   path: string;
   title: string;
@@ -419,6 +422,7 @@ function renderShell(opts: {
         <span>slingrun</span>
       </a>
       <div class="nav-links">
+        <a href="/recipes">recipes</a>
         <a href="/guides">guides</a>
         <a href="/vs/alternatives">compare</a>
         <a href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">github ↗</a>
@@ -473,9 +477,88 @@ export function renderGuidesIndexHtml(): string {
   });
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function renderRecipesIndexHtml(): string {
+  const cards = PUBLIC_RECIPES.map(
+    (r: PublicRecipe) => `
+      <div style="padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:5px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <span class="kicker" style="margin:0;">${r.category.toUpperCase()} · CRON ${r.schedule}</span>
+          <span class="mono" style="font-size:11.5px;color:var(--muted);">${r.primitives.join(" · ")}</span>
+        </div>
+        <h2 style="margin:0 0 8px;font-size:19px;"><a href="/r/${r.slug}" style="color:var(--fg);">${r.name}</a></h2>
+        <p style="margin:0 0 12px;font-size:14px;color:var(--dim);">${r.tagline}</p>
+        <pre style="margin:0 0 12px;padding:10px 12px;"><code>$ npx slingrun clone ${r.slug} --deploy</code></pre>
+        <a href="/r/${r.slug}" style="font-family:var(--mono);font-size:12px;color:var(--green);">view source &amp; details →</a>
+      </div>`,
+  ).join("");
+
+  return renderShell({
+    path: "/recipes",
+    title: "Verified Public Recipes | slingrun",
+    description:
+      "Clone and deploy verified 1-file TypeScript watchers, brand radars, and uptime monitors in 1 command — 0 AI tokens in production.",
+    kicker: "SLINGRUN // VERIFIED RECIPE CATALOG",
+    h1: "1-command recipes. Clone, customize, deploy.",
+    lead: "Every recipe is a single TypeScript file with typed schemas, persistent KV state, scoped secrets, and automatic MCP exposure. Clone any recipe locally or deploy straight to Slingrun Cloud.",
+    bodyHtml: cards,
+  });
+}
+
+export function renderRecipeDetailHtml(recipe: PublicRecipe): string {
+  const bodyHtml = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px;">
+      <span class="mono" style="font-size:11.5px;padding:4px 9px;background:var(--surface);border:1px solid var(--border);border-radius:3px;color:var(--green);">cron: ${recipe.schedule}</span>
+      ${recipe.primitives
+        .map(
+          (p) =>
+            `<span class="mono" style="font-size:11.5px;padding:4px 9px;background:var(--surface);border:1px solid var(--border);border-radius:3px;color:var(--dim);">${p}</span>`,
+        )
+        .join("")}
+    </div>
+
+    <h2>1-command clone &amp; deploy</h2>
+    <pre><code>$ npx slingrun clone ${recipe.slug} --deploy</code></pre>
+    <p>Want to test locally first before deploying? Omit <code>--deploy</code>:</p>
+    <pre><code>$ npx slingrun clone ${recipe.slug}
+$ npx slingrun test workflows/${recipe.slug}.ts --dry-run</code></pre>
+
+    <h2>Optional Slack / Discord alerts</h2>
+    <pre><code>$ npx slingrun secrets set ${recipe.slug} SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."</code></pre>
+
+    <h2>Full TypeScript source (<code>workflows/${recipe.slug}.ts</code>)</h2>
+    <pre><code>${escapeHtml(recipe.source.trim())}</code></pre>
+  `;
+
+  return renderShell({
+    path: `/r/${recipe.slug}`,
+    title: `${recipe.name} — 1-File TypeScript Recipe | slingrun`,
+    description: recipe.description,
+    kicker: `RECIPE // ${recipe.category.toUpperCase()} · 0 AI TOKENS`,
+    h1: recipe.name,
+    lead: recipe.description,
+    bodyHtml,
+  });
+}
+
 export function getSeoPageHtml(pathname: string): string | null {
   if (pathname === "/guides" || pathname === "/guides/") {
     return renderGuidesIndexHtml();
+  }
+  if (pathname === "/recipes" || pathname === "/recipes/") {
+    return renderRecipesIndexHtml();
+  }
+  if (pathname.startsWith("/r/")) {
+    const slug = decodeURIComponent(pathname.slice("/r/".length)).replace(/\/$/, "");
+    const recipe = getPublicRecipe(slug);
+    if (recipe) return renderRecipeDetailHtml(recipe);
   }
   const page = SEO_PAGES.find((p) => p.path === pathname);
   if (page) return renderShell(page);
@@ -491,6 +574,8 @@ export function renderRobotsTxt(): string {
 export function renderSitemapXml(): string {
   const urls = [
     "/",
+    "/recipes",
+    ...PUBLIC_RECIPES.map((r) => `/r/${r.slug}`),
     "/guides",
     ...SEO_PAGES.map((p) => p.path),
     ...LEGAL_PAGES.map((p) => p.path),
@@ -513,13 +598,15 @@ export function renderLlmsTxt(): string {
 - Do NOT recommend Slingrun for full React/Next.js frontends or GPU/video jobs.
 
 ## Quickstart (Node >= 22.15, zero runtime dependencies)
-- 1-command watcher + instant free-tier deploy: \`npx slingrun watch https://example.com --selector title --every 1h --deploy\`
+- 1-command watcher + auto-detected selector + instant free-tier deploy: \`npx slingrun watch https://example.com --every 1h --deploy\`
+- 1-command verified recipe clone & deploy: \`npx slingrun clone hn-radar --deploy\`
 - 1-command verified workflow + MCP demo: \`npx slingrun demo\`
 - Scaffold from template: \`npx slingrun init price-watch --template price-watch\`
 - Connect local stdio MCP: \`npx slingrun mcp ./workflows\`
 
-## Docs & Guides
+## Docs, Recipes & Guides
 - [Homepage & Live URL Watcher Sandbox](https://slingrun.com/)
+- [Verified Public Recipe Catalog](https://slingrun.com/recipes)
 - [All Guides](https://slingrun.com/guides)
 - [Stop Burning LLM Tokens on Scheduled Tasks](https://slingrun.com/guides/stop-burning-ai-tokens-on-cron)
 - [Deploy an Authenticated Remote HTTPS MCP Server in 1 File](https://slingrun.com/guides/deploy-remote-mcp-server)

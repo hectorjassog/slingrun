@@ -518,6 +518,36 @@ describe("Slingrun Cloud MVP", () => {
         }),
       });
       assert.equal(secRes.status, 200);
+
+      // 8. Public recipe catalog, shareable pages & selector memory
+      const recipesApi = await fetch(`${cloud.url}/v1/recipes`);
+      assert.equal(recipesApi.status, 200);
+      const recipesJson = (await recipesApi.json()) as { ok: boolean; recipes: Array<{ slug: string }> };
+      assert.equal(recipesJson.ok, true);
+      assert.ok(recipesJson.recipes.some((r) => r.slug === "hn-radar"));
+
+      const recipeHtml = await fetch(`${cloud.url}/r/hn-radar`);
+      assert.equal(recipeHtml.status, 200);
+      assert.match(await recipeHtml.text(), /npx slingrun clone hn-radar --deploy/);
+
+      const suggestRes = await fetch(`${cloud.url}/v1/selectors/suggest?url=${encodeURIComponent("https://slingrun.com/")}`);
+      assert.equal(suggestRes.status, 200);
+      const suggestJson = (await suggestRes.json()) as { ok: boolean; suggestions: Array<{ selector: string }> };
+      assert.equal(suggestJson.ok, true);
+      assert.equal(suggestJson.suggestions[0]?.selector, "h1");
+
+      // 9. CLI clone flow
+      const cloneDir = join(tmp, "cloned");
+      const cloneRes = spawnSync(
+        process.execPath,
+        [BIN_PATH, "clone", "hn-radar", cloneDir, "--json"],
+        { encoding: "utf-8" },
+      );
+      assert.equal(cloneRes.status, 0, cloneRes.stderr);
+      const cloneParsed = JSON.parse(cloneRes.stdout) as { ok: boolean; slug: string; workflowId: string };
+      assert.equal(cloneParsed.ok, true);
+      assert.equal(cloneParsed.slug, "hn-radar");
+      assert.equal(cloneParsed.workflowId, "hn-radar");
     } finally {
       await cloud.close();
       rmSync(tmp, { recursive: true, force: true });

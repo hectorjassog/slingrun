@@ -13,6 +13,7 @@ import { validateWorkflowId } from "../sdk/index.ts";
 import { CronScheduler, validateCron } from "../server/cron.ts";
 import { handleMcpMessage } from "../server/mcp.ts";
 import { getSeoPageHtml, renderLlmsFullTxt, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from "./pages.ts";
+import { PUBLIC_RECIPES, getPublicRecipe } from "./recipes.ts";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const __dirname = dirname(SELF_PATH);
@@ -105,7 +106,53 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       email TEXT PRIMARY KEY,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS public_selectors (
+      host TEXT NOT NULL,
+      path TEXT NOT NULL,
+      selector TEXT NOT NULL,
+      engine TEXT NOT NULL,
+      hits INTEGER NOT NULL DEFAULT 1,
+      avg_latency_ms INTEGER NOT NULL DEFAULT 0,
+      last_verified_at TEXT NOT NULL,
+      PRIMARY KEY (host, path, selector)
+    );
   `);
+
+  const seedSelector = db.prepare(`
+    INSERT OR IGNORE INTO public_selectors (host, path, selector, engine, hits, avg_latency_ms, last_verified_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  const seedNow = new Date().toISOString();
+  seedSelector.run("news.ycombinator.com", "/", "title", "fetch-lite", 12, 140, seedNow);
+  seedSelector.run("example.com", "/", "title", "fetch-lite", 10, 95, seedNow);
+  seedSelector.run("slingrun.com", "/", "h1", "fetch-lite", 8, 85, seedNow);
+
+  function recordVerifiedSelector(targetUrl: string, selector: string, engine: string, latencyMs: number): void {
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+      const host = parsed.hostname.toLowerCase();
+      const normPath = parsed.pathname || "/";
+      const existing = db
+        .prepare("SELECT hits, avg_latency_ms FROM public_selectors WHERE host = ? AND path = ? AND selector = ?")
+        .get(host, normPath, selector) as { hits: number; avg_latency_ms: number } | undefined;
+      const now = new Date().toISOString();
+      if (existing) {
+        const nextHits = existing.hits + 1;
+        const nextAvg = Math.round((existing.avg_latency_ms * existing.hits + latencyMs) / nextHits);
+        db.prepare(
+          "UPDATE public_selectors SET engine = ?, hits = ?, avg_latency_ms = ?, last_verified_at = ? WHERE host = ? AND path = ? AND selector = ?",
+        ).run(engine, nextHits, nextAvg, now, host, normPath, selector);
+      } else {
+        db.prepare(
+          "INSERT INTO public_selectors (host, path, selector, engine, hits, avg_latency_ms, last_verified_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+        ).run(host, normPath, selector, engine, Math.round(latencyMs), now);
+      }
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
 
   const runtimeStore = new SlingrunStore(join(dataDir, "runtime.db"));
   const landingHtml = existsSync(LANDING_HTML_PATH)
@@ -314,6 +361,81 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         return;
       }
 
+      if (req.method === "GET" && path === "/v1/recipes") {
+        sendJson(res, 200, {
+          ok: true,
+          recipes: PUBLIC_RECIPES.map(({ source: _source, ...meta }) => ({
+            ...meta,
+            url: `${effectiveBase}/r/${meta.slug}`,
+            command: `npx slingrun clone ${meta.slug} --deploy`,
+          })),
+        });
+        return;
+      }
+
+      if (req.method === "GET" && path.startsWith("/v1/recipes/")) {
+        const slug = decodeURIComponent(path.slice("/v1/recipes/".length));
+        const recipe = getPublicRecipe(slug);
+        if (!recipe) {
+          sendJson(res, 404, { error: `Recipe "${slug}" not found` });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          recipe: {
+            ...recipe,
+            url: `${effectiveBase}/r/${recipe.slug}`,
+            command: `npx slingrun clone ${recipe.slug} --deploy`,
+          },
+        });
+        return;
+      }
+
+      if (req.method === "GET" && path === "/v1/selectors/suggest") {
+        const rawUrl = url.searchParams.get("url") ?? "";
+        let parsed: URL;
+        try {
+          parsed = new URL(rawUrl);
+        } catch {
+          sendJson(res, 400, { error: "Provide a valid ?url=https://... query parameter." });
+          return;
+        }
+        const host = parsed.hostname.toLowerCase();
+        const normPath = parsed.pathname || "/";
+        const exact = db
+          .prepare(
+            "SELECT selector, engine, hits, avg_latency_ms, last_verified_at FROM public_selectors WHERE host = ? AND path = ? ORDER BY hits DESC, avg_latency_ms ASC LIMIT 5",
+          )
+          .all(host, normPath) as Array<{
+          selector: string;
+          engine: string;
+          hits: number;
+          avg_latency_ms: number;
+          last_verified_at: string;
+        }>;
+        const suggestions =
+          exact.length > 0
+            ? exact
+            : (db
+                .prepare(
+                  "SELECT selector, engine, hits, avg_latency_ms, last_verified_at FROM public_selectors WHERE host = ? ORDER BY hits DESC, avg_latency_ms ASC LIMIT 5",
+                )
+                .all(host) as Array<{
+                selector: string;
+                engine: string;
+                hits: number;
+                avg_latency_ms: number;
+                last_verified_at: string;
+              }>);
+        sendJson(res, 200, {
+          ok: true,
+          host,
+          path: normPath,
+          suggestions,
+        });
+        return;
+      }
+
       if (req.method === "POST" && path === "/v1/demo/watch") {
         if (!checkRateLimit(req, "demo-watch", 15)) {
           sendJson(res, 429, { error: "Rate limit exceeded. Try again in a minute." });
@@ -336,6 +458,9 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           );
           const durationMs = Date.now() - t0;
           const extracted = resScrape.data.value ?? null;
+          if (extracted !== null) {
+            recordVerifiedSelector(targetUrl, selector, resScrape.engine, durationMs);
+          }
           const safeSel = /[^a-zA-Z0-9._#-]/.test(selector) ? JSON.stringify(selector) : selector;
           sendJson(res, 200, {
             ok: extracted !== null,

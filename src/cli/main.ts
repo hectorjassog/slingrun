@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } f
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PUBLIC_RECIPES, getPublicRecipe } from "../cloud/recipes.ts";
 import { startCloudServer } from "../cloud/server.ts";
 import { discoverWorkflows, resolveDefaultWorkflowDir } from "../runtime/loader.ts";
 import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts";
@@ -149,8 +150,10 @@ function printHelp(): void {
 Slingrun v0.5.0 — Watch anything & run deterministic workflows without cloud boilerplate or AI overkill
 
 Usage:
-  slingrun watch <url> [--selector <css>]              1-command watcher: generate, verify live & deploy
+  slingrun watch <url> [--selector <css>|auto]         1-command watcher: generate, verify live & deploy
                        [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]
+  slingrun clone <slug> [dir] [--deploy] [--json]      Clone a verified public recipe (e.g. hn-radar, ai-pricing-watch)
+  slingrun recipes [--json]                            List all verified public recipes
   slingrun demo [--json]                               Run a 1-command verified workflow + MCP demo
   slingrun init <id> [dir] [--template <name>]         Scaffold a workflow (templates: ${AVAILABLE_TEMPLATES.join(", ")})
   slingrun inspect <file> [--json]                     Inspect workflow metadata, schema & default input
@@ -293,18 +296,158 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "recipes") {
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            recipes: PUBLIC_RECIPES.map(({ source: _source, ...meta }) => ({
+              ...meta,
+              url: `https://slingrun.com/r/${meta.slug}`,
+              command: `npx slingrun clone ${meta.slug} --deploy`,
+            })),
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    console.log("Verified public recipes (clone with `npx slingrun clone <slug> --deploy`):\n");
+    for (const r of PUBLIC_RECIPES) {
+      console.log(`  ${r.slug.padEnd(18)} [${r.category}] ${r.tagline}`);
+    }
+    return;
+  }
+
+  if (command === "clone") {
+    const slug = positionals[0];
+    if (!slug) {
+      throw new Error(
+        `Usage: slingrun clone <slug> [dir] [--deploy] [--json]\nAvailable recipes: ${PUBLIC_RECIPES.map((r) => r.slug).join(", ")}`,
+      );
+    }
+    const cloudBase = (typeof flags.url === "string" ? flags.url : process.env.SLINGRUN_CLOUD_URL ?? "https://slingrun.com").replace(/\/$/, "");
+    let recipe = getPublicRecipe(slug);
+    if (!recipe) {
+      try {
+        const res = await fetch(`${cloudBase}/v1/recipes/${encodeURIComponent(slug)}`, {
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { recipe?: typeof recipe };
+          recipe = data.recipe;
+        }
+      } catch {
+        // Fall through to not found error
+      }
+    }
+    if (!recipe) {
+      throw new Error(
+        `Recipe "${slug}" not found. Available built-in recipes: ${PUBLIC_RECIPES.map((r) => r.slug).join(", ")}`,
+      );
+    }
+
+    const dir = resolve(positionals[1] ?? (typeof flags.dir === "string" ? flags.dir : "./workflows"));
+    mkdirSync(dir, { recursive: true });
+    const filePath = join(dir, `${recipe.slug}.ts`);
+    if (existsSync(filePath) && !flags.force) {
+      throw new Error(`File already exists: ${filePath} (pass --force to overwrite)`);
+    }
+    writeFileSync(filePath, recipe.source, "utf-8");
+    const meta = await inspectWorkflowFile(filePath);
+
+    let deployed: Record<string, unknown> | null = null;
+    if (flags.deploy) {
+      const cfg = await ensureCloudCredentials(
+        typeof flags.url === "string" ? flags.url : undefined,
+        typeof flags.token === "string" ? flags.token : undefined,
+      );
+      const res = await fetch(`${cfg.url}/v1/deploy`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${cfg.token}`,
+        },
+        body: JSON.stringify({ source: recipe.source }),
+      });
+      const body = (await res.json()) as Record<string, unknown>;
+      if (!res.ok) {
+        throw new Error(`Cloud deploy failed: ${String(body.error ?? res.status)}`);
+      }
+      deployed = body;
+    }
+
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            slug: recipe.slug,
+            filePath,
+            workflowId: meta.id,
+            cron: meta.trigger.cron ?? null,
+            deployed,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`✓ Cloned recipe "${recipe.name}" -> ${filePath}`);
+      if (deployed) {
+        console.log(`✓ Live on Slingrun Cloud (0 AI tokens / run)`);
+        if (deployed.cron) console.log(`  Schedule: ${String(deployed.cron)} (active)`);
+        console.log(`  Webhook:  ${String(deployed.webhookUrl)}`);
+        console.log(`  MCP Tool: ${String(deployed.mcpUrl)}`);
+      } else {
+        console.log(`  Next: npx slingrun test ${filePath} --dry-run`);
+        console.log(`  Deploy: npx slingrun deploy ${filePath}`);
+      }
+    }
+    return;
+  }
+
   if (command === "watch") {
     const rawUrl = positionals[0];
     if (!rawUrl) {
       throw new Error(
-        "Usage: slingrun watch <url> [--selector <css>] [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]",
+        "Usage: slingrun watch <url> [--selector <css>|auto] [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]",
       );
     }
     const parsedUrl = new URL(rawUrl);
     if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
       throw new Error("Watch URL must start with http:// or https://");
     }
-    const selector = typeof flags.selector === "string" ? flags.selector : null;
+    let selector = typeof flags.selector === "string" ? flags.selector : null;
+    let autoSelectedFrom: { hits: number; avgLatencyMs: number } | null = null;
+    if (selector === "auto") {
+      const cloudBase = (typeof flags.url === "string" ? flags.url : process.env.SLINGRUN_CLOUD_URL ?? "https://slingrun.com").replace(/\/$/, "");
+      try {
+        const res = await fetch(`${cloudBase}/v1/selectors/suggest?url=${encodeURIComponent(rawUrl)}`, {
+          signal: AbortSignal.timeout(2_500),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            suggestions?: Array<{ selector: string; hits: number; avg_latency_ms: number }>;
+          };
+          const top = data.suggestions?.[0];
+          if (top?.selector) {
+            selector = top.selector;
+            autoSelectedFrom = { hits: top.hits, avgLatencyMs: top.avg_latency_ms };
+          }
+        }
+      } catch {
+        // Offline or unreachable — fall back to title
+      }
+      if (selector === "auto") selector = "title";
+      if (!asJson && autoSelectedFrom) {
+        console.log(
+          `✓ Auto-selected verified selector: "${selector}" (${autoSelectedFrom.hits} verified runs, ~${autoSelectedFrom.avgLatencyMs}ms)`,
+        );
+      }
+    }
     const every = typeof flags.every === "string" ? flags.every : selector ? "1h" : "5m";
     const cron = parseEveryToCron(every);
     const id = typeof flags.id === "string" ? flags.id : slugifyUrlToWorkflowId(rawUrl);
