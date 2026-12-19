@@ -302,7 +302,15 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
 
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
       const path = url.pathname;
-      if (!executionEnabled && (path === "/v1/deploy" || path.startsWith("/t/") || path.startsWith("/v1/auth/"))) {
+      if (
+        !executionEnabled &&
+        (path === "/v1/deploy" ||
+          path === "/v1/secrets" ||
+          path === "/v1/webhook-key" ||
+          path.startsWith("/v1/workflows/") ||
+          path.startsWith("/t/") ||
+          path.startsWith("/v1/auth/"))
+      ) {
         sendJson(res, 503, { error: "Tenant execution paused. Configure isolated workers before enabling hosting." });
         return;
       }
@@ -646,6 +654,13 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           sendJson(res, 400, { error: "workflowId, key, and value are required" });
           return;
         }
+        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(key)) {
+          sendJson(res, 400, { error: "Invalid secret key format" });
+          return;
+        }
+        if (Buffer.byteLength(value, "utf-8") > 8_192) {
+          throw new BodyLimitError(8_192);
+        }
         try { validateWorkflowId(wfId); } catch { sendJson(res, 400, { error: "Invalid workflow ID" }); return; }
         runtimeStore.setSecret(`${tenant}:${wfId}`, key, value);
         sendJson(res, 200, { ok: true, tenant, workflowId: wfId, key });
@@ -703,6 +718,32 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         return;
       }
 
+      if (req.method === "DELETE" && path.startsWith("/v1/workflows/")) {
+        const tenant = authenticate(req);
+        if (!tenant) {
+          sendJson(res, 401, { error: "Unauthorized" });
+          return;
+        }
+        const wfId = decodeURIComponent(path.slice("/v1/workflows/".length));
+        try {
+          validateWorkflowId(wfId);
+        } catch {
+          sendJson(res, 400, { error: "Invalid workflow ID" });
+          return;
+        }
+        const existing = getTenantWorkflow(tenant, wfId);
+        if (!existing) {
+          sendJson(res, 404, { error: `Workflow "${wfId}" not found for tenant "${tenant}"` });
+          return;
+        }
+        db.prepare("DELETE FROM deployments WHERE tenant = ? AND workflow_id = ?").run(tenant, wfId);
+        db.prepare("DELETE FROM webhook_keys WHERE tenant = ? AND workflow_id = ?").run(tenant, wfId);
+        rmSync(existing.filePath, { force: true });
+        cron.updateWorkflows(listAllScheduledWorkflows());
+        sendJson(res, 200, { ok: true, tenant, deleted: wfId });
+        return;
+      }
+
       if (req.method === "POST" && path === "/v1/deploy") {
         const tenant = authenticate(req);
         if (!tenant) {
@@ -746,7 +787,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           const currentCount = listTenantWorkflows(tenant).length;
           if (currentCount >= FREE_TENANT_MAX_WORKFLOWS) {
             sendJson(res, 403, {
-              error: `Free tier limit reached (${FREE_TENANT_MAX_WORKFLOWS} workflows per tenant). To update an existing workflow, keep its id and run "slingrun deploy <file>". A new id needs a free slot.`,
+              error: `Free tier limit reached (${FREE_TENANT_MAX_WORKFLOWS} workflows per tenant). Update an existing workflow with the same id or remove one via "slingrun rm <id>".`,
             });
             return;
           }

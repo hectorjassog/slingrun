@@ -80,7 +80,9 @@ export function isolatedWorker(image: string, filePath: string) {
       proc.stdin.write(line);
       return true;
     },
-    connected: true,
+    get connected() {
+      return !closed;
+    },
     terminate: stop,
   });
 }

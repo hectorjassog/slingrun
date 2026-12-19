@@ -101,7 +101,7 @@ const COMMAND_OPTIONS: Record<string, string> = {
   watch: "selector every id dir slack discord deploy force url token",
   clone: "dir deploy force url token", init: "template", test: "input stdin dry-run",
   dev: "port", serve: "port", cloud: "port host data-dir public-url",
-  login: "tenant url token", deploy: "url token", runs: "workflow limit",
+  login: "tenant url token", deploy: "url token", rm: "url token", runs: "workflow limit",
   inspect: "", list: "", recipes: "", demo: "", secrets: "", mcp: "", help: "",
 };
 
@@ -208,6 +208,7 @@ Usage:
   slingrun runs [--workflow <id>] [--json]             View recent runs from local SQLite store
   slingrun login [--tenant <name>] [--url ...]         Authenticate or create a Slingrun Cloud tenant token
   slingrun deploy <file|dir> [--url ...]               Deploy workflow(s) to Slingrun Cloud (auto-provisions free tier)
+  slingrun rm <workflowId> [--url ...]                 Delete a deployed workflow from Slingrun Cloud
   slingrun cloud [--port 4200]                         Run the self-hostable Slingrun Cloud control plane
 `.trim());
 }
@@ -1091,6 +1092,34 @@ export default defineWorkflow({
         console.log(`  Test now:    curl -X POST ${webhookUrl} -H "Authorization: Bearer $SLINGRUN_TOKEN" -H "content-type: application/json" -d '{}'`);
         console.log(`  Claude Code: claude mcp add --transport http slingrun ${mcpUrl} --header "Authorization: Bearer ${token}"`);
       }
+    }
+    return;
+  }
+
+  if (command === "rm") {
+    const wfId = positionals[0];
+    if (!wfId) {
+      throw new Error("Usage: slingrun rm <workflowId> [--url ...] [--token ...] [--json]");
+    }
+    validateWorkflowId(wfId);
+    const existing = loadCloudConfig();
+    const url = (typeof flags.url === "string" ? flags.url : existing?.url ?? DEFAULT_CLOUD_URL).replace(/\/$/, "");
+    const token = typeof flags.token === "string" ? flags.token : existing?.token;
+    if (!token) {
+      throw new Error("Not logged in to Slingrun Cloud. Run `slingrun login` first.");
+    }
+    const res = await fetch(`${url}/v1/workflows/${encodeURIComponent(wfId)}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(`Failed to remove ${wfId}: ${String(body.error ?? res.status)}`);
+    }
+    if (asJson) {
+      console.log(JSON.stringify(body, null, 2));
+    } else {
+      console.log(`✓ Removed workflow "${wfId}" from ${url}`);
     }
     return;
   }

@@ -8,7 +8,13 @@ let child;
 const lines = createInterface({ input: process.stdin });
 lines.on("close", () => process.exit(1));
 lines.on("line", line => {
-  const message = JSON.parse(line);
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    process.exit(1);
+    return;
+  }
   if (!child) {
     writeFileSync(path, message.source, { flag: "wx", mode: 0o400 });
     delete message.source;
@@ -25,7 +31,7 @@ lines.on("line", line => {
     child.on("message", reply => process.stdout.write(JSON.stringify(reply) + "\n"));
     child.on("exit", code => process.stdout.end(() => process.exit(code ?? 1)));
   }
-  child.send(message);
+  if (child.connected) child.send(message);
 });
 // Backstop independent of the host request and Docker client.
 setTimeout(() => process.exit(1), 65_000);

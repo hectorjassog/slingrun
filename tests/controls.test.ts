@@ -119,6 +119,16 @@ it("keeps owner state and secret namespaces separate and scopes signed delivery"
       const rpc = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "counter", arguments: {} } };
       const result = await (await post("/t/" + tenant + "/mcp", rpc, token)).json();
       assert.deepEqual(result.result.structuredContent, { count: 3, marker: tenant });
+
+      // Secret key & size validation
+      assert.equal((await post("/v1/secrets", { workflowId: "counter", key: "bad key!", value: "x" }, token)).status, 400);
+      assert.equal((await post("/v1/secrets", { workflowId: "counter", key: "BIG_SECRET", value: "x".repeat(8193) }, token)).status, 413);
+
+      // Owner can delete workflow and free slot; unauthenticated delete fails
+      assert.equal((await fetch(cloud.url + "/v1/workflows/counter", { method: "DELETE" })).status, 401);
+      const del = await fetch(cloud.url + "/v1/workflows/counter", { method: "DELETE", headers: { authorization: "Bearer " + token } });
+      assert.equal(del.status, 200);
+      assert.equal((await post(hook, {}, token)).status, 404);
     }
   } finally { await cloud.close(); rmSync(dir, { recursive: true, force: true }); }
 });
@@ -145,9 +155,10 @@ it("pauses tenant execution without a configured public worker and serves health
   if (prior) process.env.SLINGRUN_WORKER_IMAGE = prior;
   try {
     const base = "http://127.0.0.1:" + cloud.port;
-    for (const route of ["/v1/auth/instant", "/v1/deploy", "/t/alpha/mcp", "/t/alpha/run/counter"]) {
+    for (const route of ["/v1/auth/instant", "/v1/deploy", "/v1/secrets", "/v1/webhook-key", "/t/alpha/mcp", "/t/alpha/run/counter"]) {
       assert.equal((await fetch(base + route, { method: "POST" })).status, 503);
     }
+    assert.equal((await fetch(base + "/v1/workflows/counter", { method: "DELETE" })).status, 503);
     assert.equal((await (await fetch(base + "/health")).json()).hosting, "paused");
   } finally { await cloud.close(); rmSync(dir, { recursive: true, force: true }); }
 });
