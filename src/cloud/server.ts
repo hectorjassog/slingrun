@@ -332,7 +332,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
       }
 
       if (req.method === "GET" && path === "/health") {
-        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.5.0" });
+        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.6.0" });
         return;
       }
 

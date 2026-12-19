@@ -147,7 +147,7 @@ function saveCloudConfig(cfg: CloudConfig): void {
 
 function printHelp(): void {
   console.log(`
-Slingrun v0.5.0 — Watch anything & run deterministic workflows without cloud boilerplate or AI overkill
+Slingrun v0.6.0 — Watch anything & run deterministic workflows without cloud boilerplate or AI overkill
 
 Usage:
   slingrun watch <url> [--selector <css>|auto]         1-command watcher: generate, verify live & deploy
@@ -263,7 +263,7 @@ async function runDemo(asJson: boolean): Promise<void> {
       return;
     }
 
-    console.log("✓ Slingrun v0.4 ready (zero runtime dependencies)");
+    console.log("✓ Slingrun v0.6 ready (zero runtime dependencies)");
     console.log(`✓ Loaded ${meta.id} (${run.durationMs}ms sandboxed run)`);
     console.log("✓ Verified MCP lifecycle (initialize -> tools/list -> tools/call)");
     console.log("");
