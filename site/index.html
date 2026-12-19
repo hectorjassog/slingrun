@@ -362,7 +362,7 @@
       <div class="cta-row">
         <button class="cmd-box" id="copy-cmd" type="button" title="Copy command">
           <span class="prompt">$</span>
-          <span id="cmd-text">npx slingrun watch https://example.com --selector title --every 1h --deploy</span>
+          <span id="cmd-text">npx slingrun watch https://slingrun.com --selector '#cloud h3' --every weekly --deploy</span>
           <span class="copy-tag" id="copy-label">COPY</span>
         </button>
         <a class="btn" href="#cloud">Get Cloud Access</a>
@@ -563,22 +563,23 @@
   <script>
     const TABS = {
       price: {
-        cmd: "npx slingrun watch https://example.com --selector title --every 1h --deploy",
+        cmd: "npx slingrun watch https://slingrun.com --selector '#cloud h3' --every weekly --deploy",
         code: `<span class="c-dim">// Competitor pricing watcher — checks every Monday, pings Slack ONLY on change</span>
 <span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
 
 <span class="c-amber">export default</span> defineWorkflow({
   id: <span class="c-green">"price-watch"</span>,
   trigger: { cron: <span class="c-green">"0 9 * * 1"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
-  input: s.object({ url: s.string().url(), selector: s.string().default(<span class="c-green">".pricing-pro"</span>) }),
+  input: s.object({ url: s.string().url(), selector: s.string().default(<span class="c-green">"#cloud h3"</span>) }),
   <span class="c-amber">async</span> run({ input, state, secrets, browser, notify }) {
-    <span class="c-amber">const</span> { text } = <span class="c-amber">await</span> browser.text(input.url, input.selector);
+    <span class="c-amber">const</span> { text, status } = <span class="c-amber">await</span> browser.text(input.url, input.selector);
+    if (!text || status &gt;= 400) throw new Error("No valid price found");
     <span class="c-amber">const</span> prev = <span class="c-amber">await</span> state.get&lt;string&gt;(input.url);
     <span class="c-amber">await</span> state.set(input.url, text);
     <span class="c-amber">if</span> (prev &amp;&amp; prev !== text) {
       <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`Price moved: \${prev} -&gt; \${text}\`</span>);
     }
-    <span class="c-amber">return</span> { prev, current: text, changed: prev !== text };
+    <span class="c-amber">return</span> { prev, current: text, changed: prev !== null &amp;&amp; prev !== text };
   },
 });`
       },
@@ -651,7 +652,11 @@
     let currentTab = "price";
     let currentCmd = TABS.price.cmd;
 
+    let watchRequest = 0;
+    const copyCommand = document.getElementById("copy-cmd");
     function renderTab(name) {
+      watchRequest++;
+      copyCommand.disabled = false;
       currentTab = name;
       currentCmd = TABS[name].cmd;
       tabs.forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
@@ -663,6 +668,10 @@
     renderTab("price");
 
     async function runLiveWatch(targetUrl, selector) {
+      const request = ++watchRequest;
+      currentCmd = "";
+      copyCommand.disabled = true;
+      cmdText.textContent = "Verifying selector…";
       liveOut.style.display = "block";
       liveOut.style.color = "#d4d4d8";
       liveOut.textContent = "$ slingrun watch " + targetUrl + " --selector " + selector + "  (running live on slingrun.com...)";
@@ -674,8 +683,10 @@
           body: JSON.stringify({ url: targetUrl, selector }),
         });
         const data = await res.json();
+        if (request !== watchRequest) return;
         const rtt = Math.round(performance.now() - t0);
         if (data.ok) {
+          copyCommand.disabled = false;
           currentCmd = data.command;
           cmdText.textContent = currentCmd;
           liveOut.style.color = "#4ade80";
@@ -684,10 +695,13 @@
             "  value:  " + JSON.stringify(data.extracted) + "\n" +
             "  deploy: " + data.command;
         } else {
+          cmdText.textContent = "Fix the URL or selector and try again";
           liveOut.style.color = "#f59e0b";
           liveOut.textContent = "! " + (data.error || "No match found") + " (" + (data.durationMs || rtt) + "ms)";
         }
       } catch (err) {
+        if (request !== watchRequest) return;
+        cmdText.textContent = "Verification failed. Try again";
         liveOut.style.color = "#f59e0b";
         liveOut.textContent = "live runner unreachable: " + String(err);
       }

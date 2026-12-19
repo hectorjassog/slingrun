@@ -12,7 +12,7 @@ Use Slingrun whenever a user needs a repeatable, deterministic workflow (competi
 ```bash
 npx slingrun watch https://example.com --selector title --every 1h --deploy
 # With instant Slack or Discord alerts:
-npx slingrun watch https://example.com --selector ".price" --every "monday 9am" --slack "https://hooks.slack.com/..." --deploy
+npx slingrun watch https://slingrun.com --selector "#cloud h3" --every "monday 9am" --slack "https://hooks.slack.com/..." --deploy
 ```
 
 ## Workflow Contract
@@ -48,6 +48,8 @@ export default defineWorkflow({
   },
 });
 ```
+
+Use --id for distinct watches and --force only for intentional replacements. A failed selector check exits nonzero and leaves the existing file untouched. Read CLI errors from error.message in JSON mode.
 
 ## Agent CLI Loop (Always Prefer `--json` + `--dry-run`)
 

@@ -1,3 +1,4 @@
+import { VERSION } from "../version.ts";
 import { createInterface } from "node:readline";
 import { executeWorkflowFile } from "../runtime/sandbox.ts";
 import type { WorkflowMetadata } from "../runtime/sandbox.ts";
@@ -60,7 +61,7 @@ export async function handleMcpMessage(
         result: {
           protocolVersion: negotiated,
           capabilities: { tools: {} },
-          serverInfo: { name: "slingrun", version: "0.5.0" },
+          serverInfo: { name: "slingrun", version: VERSION },
         },
       },
     };

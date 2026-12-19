@@ -11,6 +11,21 @@
 
 ---
 
+## Verify a price watcher
+
+```sh
+npx slingrun@0.6.1 watch https://slingrun.com --selector "#cloud h3" --every weekly --id price-check
+npx slingrun@0.6.1 test workflows/price-check.ts --dry-run
+```
+
+Run from a plain directory with Node and npm. The example reads the first pricing heading on Slingrun. Replace the URL and selector to track your own target. For a second watcher use a different `--id`. To intentionally replace a local watcher, repeat the watch command with `--force`. A failed selector check exits nonzero before writing or deploying. An uptime watch without a selector can start while the target is down.
+
+Generated IDs for query strings, ports and fragments now have a short suffix. Pass the old ID explicitly when updating an existing workflow. At the five-workflow cap, edit a deployed workflow locally, keep its ID and run `npx slingrun deploy workflows/price-check.ts` with its actual path.
+
+The default fetch-lite engine reads static HTML. It supports tags, IDs, classes, exact attributes and simple descendant selectors. For JavaScript-rendered text, install `slingrun` and `playwright` together in a project, run `npx playwright install chromium`, then use the locally installed CLI. Hosted results report the engine used.
+
+Use `--version` to check the installed version. CLI failures with `--json` expose `error.message`, including validation failures from `test`.
+
 ## 10-Second Quickstart (Zero Runtime Dependencies, Node >= 22.15)
 
 ```bash

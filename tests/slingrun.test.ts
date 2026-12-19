@@ -1,6 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
+import { VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -551,6 +553,108 @@ describe("Slingrun Cloud MVP", () => {
     } finally {
       await cloud.close();
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Watcher release regressions", () => {
+  it("reads real descendants, skips fake markup and rejects empty baselines", () => {
+    const html = `
+      <script>document.write('<div class="quote"><span class="text">fake</span></div>')</script>
+      <!-- <span class="text">comment</span> -->
+      <style>.price {color: red}</style>
+      <span class="text">unrelated</span><div class="price-tag">wrong</div>
+      <section id="cloud"><div><h3>$19 <span>/ mo</span></h3></div></section>
+      <div class="price">   </div>`;
+    assert.equal(extractBySelector(html, ".quote .text"), null);
+    assert.equal(extractBySelector(html, ".price"), null);
+    assert.equal(extractBySelector(html, "#cloud h3"), "$19 / mo");
+    assert.equal(extractBySelector(html, ".text"), "unrelated");
+    const landing = readFileSync("site/index.html", "utf8");
+    assert.match(extractBySelector(landing, "#cloud h3") ?? "", /^\$/);
+  });
+
+  it("reports the package version, suggests corrections and rejects malformed flags", () => {
+    const run = (...args: string[]) => spawnSync(process.execPath, [BIN_PATH, ...args], { encoding: "utf8" });
+    assert.equal(run("--version").stdout.trim(), VERSION);
+    assert.match(run("recipies").stderr, /Did you mean recipes/);
+    const typo = run("watch", "https://example.com", "--evry", "5m", "--json");
+    assert.equal(typo.status, 1);
+    assert.match(JSON.parse(typo.stdout).error.message, /--every/);
+    assert.match(run("watch", "https://example.com", "--selector").stderr, /Missing value/);
+    assert.match(run("watch", "https://example.com", "--every", "60m").stderr, /1h/);
+  });
+
+  it("keeps edits on failure and only publishes a verified replacement", () => {
+    const dir = mkdtempSync(join(tmpdir(), "slingrun-watch-"));
+    try {
+      const mock = join(dir, "fixture.mjs");
+      writeFileSync(mock, `globalThis.fetch = async url => {
+        if (!String(url).startsWith("https://example.com/")) throw Error("Unexpected deployment");
+        return new Response("<title>Example</title><h1>Heading</h1>", {
+          status: String(url).includes("missing") ? 404 : 200
+        });
+      };`);
+      const run = (url: string, selector: string, ...flags: string[]) =>
+        spawnSync(process.execPath, [BIN_PATH, "watch", url, "--selector", selector, "--json", ...flags], {
+          cwd: dir, encoding: "utf8", env: { ...process.env, HOME: dir, NODE_OPTIONS: "--import=" + mock },
+        });
+      const url = "https://example.com/";
+      const first = run(url, "title");
+      assert.equal(first.status, 0, first.stdout);
+      const { filePath } = JSON.parse(first.stdout);
+      writeFileSync(filePath, "// edited");
+      assert.equal(run(url, "title").status, 1);
+      const failed = run(url, ".missing", "--force", "--deploy");
+      assert.equal(failed.status, 1);
+      assert.match(JSON.parse(failed.stdout).error.message, /static HTML/);
+      assert.equal(readFileSync(filePath, "utf8"), "// edited");
+      assert.equal(existsSync(join(dir, ".slingrun/config.json")), false);
+      assert.deepEqual(readdirSync(join(dir, "workflows")), ["watch-example-com.ts"]);
+      assert.equal(run(url, "h1", "--force").status, 0);
+      assert.match(readFileSync(filePath, "utf8"), /selector: "h1"/);
+      assert.match(JSON.parse(run(url + "missing", "title").stdout).error.message, /HTTP 404/);
+      const a = JSON.parse(run(url + "?item=a", "title").stdout);
+      const b = JSON.parse(run(url + "?item=b", "title").stdout);
+      assert(a.ok && b.ok);
+      assert.notEqual(a.filePath, b.filePath);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("excludes legacy and unsuccessful selector observations from suggestions", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slingrun-selector-"));
+    const db = new DatabaseSync(join(dir, "cloud.db"));
+    db.exec(`CREATE TABLE public_selectors(host, path, selector, engine, hits, avg_latency_ms, last_verified_at);
+      INSERT INTO public_selectors VALUES ('shop.example', '/', 'title', 'fetch-lite', 12, 42, 'old');`);
+    db.close();
+    const cloud = await startCloudServer({ port: 0, dataDir: dir });
+    const request = globalThis.fetch;
+    try {
+      const url = "https://shop.example/";
+      const suggestions = async () => (await (await request(cloud.url + "/v1/selectors/suggest?url=" + encodeURIComponent(url))).json()).suggestions;
+      assert.deepEqual(await suggestions(), []);
+      for (const [status, html, valid] of [
+        [404, "<title>Error page</title>", false],
+        [200, "<script>let html = '<title>fake</title>'</script>", false],
+        [200, "<title>Real page</title>", true],
+      ] as const) {
+        globalThis.fetch = async () => new Response(html, { status });
+        const result = await (await request(cloud.url + "/v1/demo/watch", {
+          method: "POST", body: JSON.stringify({ url, selector: "title" }),
+        })).json();
+        assert.equal(result.ok, valid);
+        assert.equal(result.status, status);
+        assert.equal(result.extracted, valid ? "Real page" : null);
+        assert.equal(Boolean(result.command), valid);
+        assert.equal((await suggestions()).length, valid ? 1 : 0);
+      }
+      assert.equal((await (await request(cloud.url + "/health")).json()).version, VERSION);
+    } finally {
+      globalThis.fetch = request;
+      await cloud.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -1,3 +1,5 @@
+import { PRICE_INPUT, WATCH_TEXT_CHECK } from "../watch-input.ts";
+
 export type TemplateName =
   | "starter"
   | "price-watch"
@@ -19,7 +21,7 @@ export function renderTemplate(id: string, template: TemplateName): {
 } {
   if (template === "price-watch") {
     return {
-      defaultInput: { url: "https://example.com", selector: "h1" },
+      defaultInput: PRICE_INPUT,
       source: `import { defineWorkflow, s } from "slingrun";
 
 export default defineWorkflow({
@@ -29,18 +31,14 @@ export default defineWorkflow({
     cron: "0 9 * * 1", // Every Monday at 9am
     webhook: true,
     mcp: true,
-    defaultInput: {
-      url: "https://example.com",
-      selector: "h1",
-    },
+    defaultInput: ${JSON.stringify(PRICE_INPUT)},
   },
   input: s.object({
     url: s.string().url().describe("Competitor pricing or target URL"),
     selector: s.string().min(1).describe("CSS selector (e.g. '.pricing-pro', '#price', 'h1')"),
   }),
   async run({ input, state, secrets, browser, notify, email, log }) {
-    const { text, engine } = await browser.text(input.url, input.selector);
-    if (!text) throw new Error(\`Selector "\${input.selector}" not found on \${input.url}\`);
+    ${WATCH_TEXT_CHECK}
 
     const key = \`last:\${input.url}:\${input.selector}\`;
     const previous = await state.get<string>(key);

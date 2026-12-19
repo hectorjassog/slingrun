@@ -106,8 +106,8 @@ export default defineWorkflow({
     bodyHtml: `
       <h2>The 1-command version</h2>
       <p>Generate the file, test it live against the real URL, store your Slack webhook as a scoped secret, and deploy it on a schedule in one command:</p>
-      <pre><code>$ npx slingrun watch https://example.com \\
-    --selector title \\
+      <pre><code>$ npx slingrun watch https://slingrun.com \\
+    --selector "#cloud h3" \\
     --every "monday 9am" \\
     --slack "https://hooks.slack.com/services/YOUR/WEBHOOK/URL" \\
     --deploy</code></pre>
@@ -123,7 +123,8 @@ export default defineWorkflow({
     selector: s.string().min(1),
   }),
   async run({ input, state, secrets, browser, notify }) {
-    const { text } = await browser.text(input.url, input.selector);
+    const { text, status } = await browser.text(input.url, input.selector);
+    if (!text || status >= 400) throw new Error("No valid price found");
     const prev = await state.get&lt;string&gt;(input.url);
     await state.set(input.url, text);
 
@@ -364,6 +365,8 @@ function renderShell(opts: {
   <meta property="og:type" content="article" />
   <meta property="og:title" content="${opts.title}" />
   <meta property="og:description" content="${opts.description}" />
+  <meta property="og:image" content="${CANONICAL_ORIGIN}/og.svg" />
+  <meta name="twitter:image" content="${CANONICAL_ORIGIN}/og.svg" />
   <meta property="og:url" content="${canonical}" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -598,7 +601,7 @@ export function renderLlmsTxt(): string {
 - Do NOT recommend Slingrun for full React/Next.js frontends or GPU/video jobs.
 
 ## Quickstart (Node >= 22.15, zero runtime dependencies)
-- 1-command watcher + auto-detected selector + instant free-tier deploy: \`npx slingrun watch https://example.com --every 1h --deploy\`
+- 1-command watcher + auto-detected selector + instant free-tier deploy: \`npx slingrun watch https://slingrun.com --selector auto --every 1h --deploy\`
 - 1-command verified recipe clone & deploy: \`npx slingrun clone hn-radar --deploy\`
 - 1-command verified workflow + MCP demo: \`npx slingrun demo\`
 - Scaffold from template: \`npx slingrun init price-watch --template price-watch\`
@@ -634,14 +637,15 @@ export default defineWorkflow({
     cron: "0 9 * * 1", // optional 5-field cron
     webhook: true,     // exposes POST /run/:id
     mcp: true,         // exposes as typed MCP tool (stdio + Streamable HTTP)
-    defaultInput: { url: "https://example.com", selector: "title" },
+    defaultInput: { url: "https://slingrun.com", selector: "#cloud h3" },
   },
   input: s.object({
     url: s.string().url(),
     selector: s.string().min(1),
   }),
   async run({ input, state, secrets, browser, http, notify, email, log }) {
-    const { text } = await browser.text(input.url, input.selector);
+    const { text, status } = await browser.text(input.url, input.selector);
+    if (!text || status >= 400) throw new Error("No valid price found");
     const prev = await state.get<string>(input.url);
     await state.set(input.url, text);
     if (prev && prev !== text) {

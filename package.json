@@ -1,6 +1,6 @@
 {
   "name": "slingrun",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Fair-source deterministic workflow runtime for coders and coding agents. One file -> Webhook, Cron, KV State, Browser, and MCP tool.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",

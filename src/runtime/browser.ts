@@ -46,61 +46,64 @@ function decodeHtmlEntities(input: string): string {
     .replace(/&nbsp;/g, " ");
 }
 
-function stripTags(html: string): string {
-  return decodeHtmlEntities(html.replace(/<[^>]+>/g, " "))
-    .replace(/\s+/g, " ")
-    .trim();
+type ElementTest = (tag: string, attrs: Map<string, string>) => boolean;
+
+function simpleSelector(part: string): ElementTest | null {
+  const attr = part.match(/^([\w-]*)\[([\w-]+)=["']?([^"'\]]+)["']?\]$/);
+  if (attr) return (tag, attrs) =>
+    (!attr[1] || attr[1].toLowerCase() === tag) && attrs.get(attr[2].toLowerCase()) === attr[3];
+
+  const simple = part.match(/^([\w-]*)(?:([.#])([\w-]+))?$/);
+  if (!simple || !part) return null;
+  const [, name, kind, value] = simple;
+  return (tag, attrs) => {
+    if (name && name.toLowerCase() !== tag) return false;
+    if (kind === "#") return attrs.get("id") === value;
+    if (kind === ".") return !!attrs.get("class")?.split(/\s+/).includes(value);
+    return true;
+  };
 }
 
-/**
- * Lightweight zero-dependency CSS selector extractor for static HTML pages.
- * Supports tag (`title`, `h1`), `#id`, `.class`, `[attr="value"]`, and simple `tag.class`.
- */
+const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+
+/** Static HTML subset: simple tags, IDs, classes, exact attributes and descendants. */
 export function extractBySelector(html: string, selector: string): string | null {
-  const parts = selector.trim().split(/\s+/);
-  const leaf = parts[parts.length - 1];
-  if (!leaf) return null;
+  const parts = selector.trim().split(/\s+/).map(simpleSelector);
+  if (parts.some((test) => !test)) return null;
 
-  // #id selector
-  if (leaf.startsWith("#")) {
-    const id = leaf.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`<([a-zA-Z0-9-]+)[^>]*\\bid=["']${id}["'][^>]*>([\\s\\S]*?)</\\1>`, "i");
-    const m = html.match(re);
-    return m ? stripTags(m[2]) : null;
+  // Remove raw text before tokenizing: scripts can contain complete, fake HTML elements.
+  const markup = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ");
+  const stack: { tag: string; matched: number }[] = [];
+  const chunks: string[] = [];
+  let depth = 0;
+  for (const match of markup.matchAll(/<\/?[a-zA-Z][\w:-]*(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?\/?>|[^<]+|</g)) {
+    const token = match[0];
+    const element = token.match(/^<(\/?)([\w:-]+)/);
+    if (!element) {
+      if (depth) chunks.push(token);
+      continue;
+    }
+    const tag = element[2].toLowerCase();
+    if (element[1]) {
+      const index = stack.findLastIndex((entry) => entry.tag === tag);
+      if (index < 0) continue;
+      stack.length = index;
+      if (depth && index < depth) break;
+      continue;
+    }
+    if (VOID_TAGS.has(tag)) continue;
+    let matched = stack.at(-1)?.matched ?? 0;
+    if (!depth) {
+      const attrs = new Map<string, string>();
+      for (const a of token.matchAll(/\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+        attrs.set(a[1].toLowerCase(), a[2] ?? a[3] ?? a[4]);
+      }
+      if (parts[matched]?.(tag, attrs)) matched++;
+      if (matched === parts.length) depth = stack.length + 1;
+    }
+    stack.push({ tag, matched });
   }
-
-  // .class or tag.class selector
-  if (leaf.includes(".")) {
-    const [tagPart, classPart] = leaf.split(".");
-    const tagPattern = tagPart ? tagPart.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "[a-zA-Z0-9-]+";
-    const cls = classPart.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(
-      `<(${tagPattern})[^>]*\\bclass=["'][^"']*\\b${cls}\\b[^"']*["'][^>]*>([\\s\\S]*?)</\\1>`,
-      "i",
-    );
-    const m = html.match(re);
-    return m ? stripTags(m[2]) : null;
-  }
-
-  // [attr="value"] selector
-  const attrMatch = leaf.match(/^([a-zA-Z0-9-]*)?\[([a-zA-Z0-9_-]+)=["']?([^"'\]]+)["']?\]$/);
-  if (attrMatch) {
-    const tagPattern = attrMatch[1] ? attrMatch[1] : "[a-zA-Z0-9-]+";
-    const attrName = attrMatch[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const attrVal = attrMatch[3].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(
-      `<(${tagPattern})[^>]*\\b${attrName}=["']${attrVal}["'][^>]*>([\\s\\S]*?)</\\1>`,
-      "i",
-    );
-    const m = html.match(re);
-    return m ? stripTags(m[2]) : null;
-  }
-
-  // Plain tag selector (e.g. "title", "h1", "p")
-  const tag = leaf.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i");
-  const m = html.match(re);
-  return m ? stripTags(m[1]) : null;
+  return decodeHtmlEntities(chunks.join(" ")).replace(/\s+/g, " ").trim() || null;
 }
 
 interface PlaywrightLike {
@@ -202,7 +205,7 @@ export async function runBrowserScrape(
       for (const [key, sel] of Object.entries(selectors)) {
         try {
           const text = await page.locator(sel).first().textContent({ timeout: 2_500 });
-          data[key] = text ? text.replace(/\s+/g, " ").trim() : null;
+          data[key] = text?.replace(/\s+/g, " ").trim() || null;
         } catch {
           data[key] = null;
         }

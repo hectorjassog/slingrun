@@ -1,3 +1,5 @@
+import { PRICE_INPUT, WATCH_TEXT_CHECK } from "../watch-input.ts";
+
 export interface PublicRecipe {
   slug: string;
   name: string;
@@ -20,10 +22,7 @@ export const PUBLIC_RECIPES: readonly PublicRecipe[] = [
       "Checks a public pricing page on a schedule, diffs the extracted text against persistent KV state, and sends a Slack or Discord alert only when a real change occurs — burning 0 AI tokens per run.",
     schedule: "0 9 * * *",
     primitives: ["ctx.browser", "ctx.state", "ctx.secrets", "ctx.notify"],
-    defaultInput: {
-      url: "https://example.com",
-      selector: "title",
-    },
+    defaultInput: PRICE_INPUT,
     source: `import { defineWorkflow, s } from "slingrun";
 
 export default defineWorkflow({
@@ -33,17 +32,14 @@ export default defineWorkflow({
     cron: "0 9 * * *",
     webhook: true,
     mcp: true,
-    defaultInput: {
-      url: "https://example.com",
-      selector: "title",
-    },
+    defaultInput: ${JSON.stringify(PRICE_INPUT)},
   },
   input: s.object({
     url: s.string().url(),
     selector: s.string().min(1),
   }),
   async run({ input, state, secrets, browser, notify, log }) {
-    const { text, engine } = await browser.text(input.url, input.selector);
+    ${WATCH_TEXT_CHECK}
     const key = \`watch:\${input.url}::\${input.selector}\`;
     const previous = await state.get<string>(key);
     await state.set(key, text);
@@ -141,10 +137,7 @@ export default defineWorkflow({
       "Built for indie founders and product teams: tracks a competitor pricing tier, feature list, or changelog headline without noisy screenshot alerts.",
     schedule: "0 9 * * 1",
     primitives: ["ctx.browser", "ctx.state", "ctx.secrets", "ctx.notify"],
-    defaultInput: {
-      url: "https://example.com",
-      selector: "h1",
-    },
+    defaultInput: PRICE_INPUT,
     source: `import { defineWorkflow, s } from "slingrun";
 
 export default defineWorkflow({
@@ -154,14 +147,14 @@ export default defineWorkflow({
     cron: "0 9 * * 1",
     webhook: true,
     mcp: true,
-    defaultInput: { url: "https://example.com", selector: "h1" },
+    defaultInput: ${JSON.stringify(PRICE_INPUT)},
   },
   input: s.object({
     url: s.string().url(),
     selector: s.string().min(1),
   }),
   async run({ input, state, secrets, browser, notify, log }) {
-    const { text, engine } = await browser.text(input.url, input.selector);
+    ${WATCH_TEXT_CHECK}
     const key = \`competitor:\${input.url}::\${input.selector}\`;
     const previous = await state.get<string>(key);
     await state.set(key, text);

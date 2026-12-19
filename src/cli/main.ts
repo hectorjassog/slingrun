@@ -1,4 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
+import { WATCH_TEXT_CHECK } from "../watch-input.ts";
+import { VERSION } from "../version.ts";
+import { createHash } from "node:crypto";
+import { linkSync, mkdtempSync, renameSync, rmSync, existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +37,7 @@ interface CloudConfig {
   token: string;
 }
 
-const BOOLEAN_FLAGS = new Set(["json", "dry-run", "example", "stdin", "deploy", "help", "h"]);
+const BOOLEAN_FLAGS = new Set(["force", "json", "dry-run", "example", "stdin", "deploy", "help", "h"]);
 const DEFAULT_CLOUD_URL = "https://slingrun.com";
 
 function parseEveryToCron(every: string): string {
@@ -53,6 +56,9 @@ function parseEveryToCron(every: string): string {
   }
   if (norm === "daily" || norm === "1d") return "0 9 * * *";
   if (norm === "weekly" || norm === "monday" || norm === "monday 9am") return "0 9 * * 1";
+  if (/^\d+[a-z]+$/.test(norm)) {
+    throw new Error(`Invalid --every duration "${every}". Use 1m–59m, 1h–23h (use 1h for 60m), daily, weekly or a five-field cron.`);
+  }
   validateCron(every);
   return every.trim();
 }
@@ -64,7 +70,10 @@ function slugifyUrlToWorkflowId(rawUrl: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
-  return `watch-${base || "target"}`;
+  const suffix = parsed.search || parsed.port || parsed.hash
+    ? "-" + createHash("sha256").update(parsed.href).digest("hex").slice(0, 8)
+    : "";
+  return `watch-${base || "target"}${suffix}`;
 }
 
 async function ensureCloudCredentials(explicitUrl?: string, explicitToken?: string): Promise<CloudConfig> {
@@ -88,6 +97,30 @@ async function ensureCloudCredentials(explicitUrl?: string, explicitToken?: stri
   return cfg;
 }
 
+const COMMAND_OPTIONS: Record<string, string> = {
+  watch: "selector every id dir slack discord deploy force url token",
+  clone: "dir deploy force url token", init: "template", test: "input stdin dry-run",
+  dev: "port", serve: "port", cloud: "port host data-dir public-url",
+  login: "tenant url token", deploy: "url token", runs: "workflow limit",
+  inspect: "", list: "", recipes: "", demo: "", secrets: "", mcp: "", help: "",
+};
+
+function suggestion(input: string, options: string[]): string {
+  // Edit distance also handles adjacent transpositions as two edits.
+  const ranked = options.map((word) => {
+    let row = Array.from({ length: word.length + 1 }, (_, i) => i);
+    for (const ch of input) {
+      const next = [row[0] + 1];
+      for (let i = 0; i < word.length; i++) {
+        next.push(Math.min(next[i] + 1, row[i + 1] + 1, row[i] + Number(ch !== word[i])));
+      }
+      row = next;
+    }
+    return { word, distance: row[word.length] };
+  }).sort((a, b) => a.distance - b.distance);
+  return ranked[0]?.distance <= 2 ? ` Did you mean ${ranked[0].word}?` : " See slingrun --help.";
+}
+
 function parseArgs(argv: string[]): ParsedArgs {
   const [command = "help", ...rest] = argv;
   const positionals: string[] = [];
@@ -97,6 +130,10 @@ function parseArgs(argv: string[]): ParsedArgs {
     const arg = rest[i];
     if (arg.startsWith("--")) {
       const key = arg.slice(2);
+      const allowed = ["json", "db", "help", "h", ...(Object.hasOwn(COMMAND_OPTIONS, command) ? COMMAND_OPTIONS[command].split(" ").filter(Boolean) : [])];
+      if (!allowed.includes(key)) {
+        throw new Error(`Unknown option ${arg}.` + suggestion(arg, allowed.map((k) => "--" + k)));
+      }
       if (BOOLEAN_FLAGS.has(key)) {
         flags[key] = true;
       } else {
@@ -105,7 +142,7 @@ function parseArgs(argv: string[]): ParsedArgs {
           flags[key] = next;
           i++;
         } else {
-          flags[key] = true;
+          throw new Error(`Missing value for --${key}`);
         }
       }
     } else {
@@ -147,12 +184,13 @@ function saveCloudConfig(cfg: CloudConfig): void {
 
 function printHelp(): void {
   console.log(`
-Slingrun v0.6.0 — Watch anything & run deterministic workflows without cloud boilerplate or AI overkill
+Slingrun v${VERSION} — Watch anything & run deterministic workflows without cloud boilerplate or AI overkill
 
 Usage:
+  slingrun --version                                  Print the installed version
   slingrun watch <url> [--selector <css>|auto]         1-command watcher: generate, verify live & deploy
-                       [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]
-  slingrun clone <slug> [dir] [--deploy] [--json]      Clone a verified public recipe (e.g. hn-radar, ai-pricing-watch)
+                       [--id <id>] [--force] [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]
+  slingrun clone <slug> [dir] [--force] [--deploy] [--json]      Clone a verified public recipe (e.g. hn-radar, ai-pricing-watch)
   slingrun recipes [--json]                            List all verified public recipes
   slingrun demo [--json]                               Run a 1-command verified workflow + MCP demo
   slingrun init <id> [dir] [--template <name>]         Scaffold a workflow (templates: ${AVAILABLE_TEMPLATES.join(", ")})
@@ -181,16 +219,18 @@ function resolveDbPath(raw: string | boolean | undefined): string {
 
 function buildMcpConfigSnippets(dir: string) {
   const isNpxCache = BIN_PATH.includes("_npx") || BIN_PATH.includes("node_modules");
-  const targetDir = isNpxCache ? "./workflows" : resolve(dir);
+  const targetDir = isNpxCache && resolve(dir) === resolve("workflows") ? "./workflows" : resolve(dir);
+  const pkg = `slingrun@${VERSION}`;
+  const quote = (value: string) => /^[a-zA-Z0-9_./:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
   return {
     stdio: {
       claudeCode: isNpxCache
-        ? `claude mcp add slingrun -- npx -y slingrun mcp ${targetDir}`
-        : `claude mcp add slingrun -- node ${BIN_PATH} mcp ${targetDir}`,
+        ? `claude mcp add slingrun -- npx -y ${pkg} mcp ${quote(targetDir)}`
+        : `claude mcp add slingrun -- node ${quote(BIN_PATH)} mcp ${quote(targetDir)}`,
       cursorMcpJson: {
         mcpServers: {
           slingrun: isNpxCache
-            ? { command: "npx", args: ["-y", "slingrun", "mcp", targetDir] }
+            ? { command: "npx", args: ["-y", pkg, "mcp", targetDir] }
             : { command: "node", args: [BIN_PATH, "mcp", targetDir] },
         },
       },
@@ -263,7 +303,7 @@ async function runDemo(asJson: boolean): Promise<void> {
       return;
     }
 
-    console.log("✓ Slingrun v0.6 ready (zero runtime dependencies)");
+    console.log(`✓ Slingrun v${VERSION} ready (zero runtime dependencies)`);
     console.log(`✓ Loaded ${meta.id} (${run.durationMs}ms sandboxed run)`);
     console.log("✓ Verified MCP lifecycle (initialize -> tools/list -> tools/call)");
     console.log("");
@@ -286,7 +326,12 @@ async function main(): Promise<void> {
   const asJson = Boolean(flags.json);
   const dbPath = resolveDbPath(flags.db);
 
-  if (command === "help" || command === "--help" || command === "-h") {
+  if (["--version", "-v", "version"].includes(command)) {
+    console.log(asJson ? JSON.stringify({ ok: true, version: VERSION }) : VERSION);
+    return;
+  }
+
+  if (flags.help || flags.h || command === "help" || command === "--help" || command === "-h") {
     printHelp();
     return;
   }
@@ -325,7 +370,7 @@ async function main(): Promise<void> {
     const slug = positionals[0];
     if (!slug) {
       throw new Error(
-        `Usage: slingrun clone <slug> [dir] [--deploy] [--json]\nAvailable recipes: ${PUBLIC_RECIPES.map((r) => r.slug).join(", ")}`,
+        `Usage: slingrun clone <slug> [dir] [--force] [--deploy] [--json]\nAvailable recipes: ${PUBLIC_RECIPES.map((r) => r.slug).join(", ")}`,
       );
     }
     const cloudBase = (typeof flags.url === "string" ? flags.url : process.env.SLINGRUN_CLOUD_URL ?? "https://slingrun.com").replace(/\/$/, "");
@@ -411,11 +456,12 @@ async function main(): Promise<void> {
 
   if (command === "watch") {
     const rawUrl = positionals[0];
-    if (!rawUrl) {
+    if (!rawUrl || positionals.length !== 1) {
       throw new Error(
-        "Usage: slingrun watch <url> [--selector <css>|auto] [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]",
+        "Usage: slingrun watch <url> [--selector <css>|auto] [--id <id>] [--force] [--every 5m|1h|daily] [--slack <url>] [--discord <url>] [--deploy]",
       );
     }
+    if (!URL.canParse(rawUrl)) throw new Error("Watch requires a full URL such as https://example.com");
     const parsedUrl = new URL(rawUrl);
     if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
       throw new Error("Watch URL must start with http:// or https://");
@@ -462,7 +508,7 @@ async function main(): Promise<void> {
 
 export default defineWorkflow({
   id: "${id}",
-  description: "Watches ${rawUrl} (${selector}) and alerts ONLY when it changes.",
+  description: ${JSON.stringify(`Watches ${rawUrl} (${selector}) and alerts ONLY when it changes.`)},
   trigger: {
     cron: "${cron}",
     webhook: true,
@@ -474,8 +520,7 @@ export default defineWorkflow({
     selector: s.string().min(1).default(${JSON.stringify(selector)}),
   }),
   async run({ input, state, secrets, browser, notify, email, log }) {
-    const { text, engine } = await browser.text(input.url, input.selector);
-    if (!text) throw new Error(\`Selector "\${input.selector}" matched no text on \${input.url}\`);
+    ${WATCH_TEXT_CHECK}
     const key = \`last:\${input.url}:\${input.selector}\`;
     const previous = await state.get<string>(key);
     const changed = previous !== null && previous !== text;
@@ -499,7 +544,7 @@ export default defineWorkflow({
 
 export default defineWorkflow({
   id: "${id}",
-  description: "Monitors uptime of ${rawUrl} and alerts ONLY when status flips UP <-> DOWN.",
+  description: ${JSON.stringify(`Monitors uptime of ${rawUrl} and alerts ONLY when status flips UP <-> DOWN.`)},
   trigger: {
     cron: "${cron}",
     webhook: true,
@@ -539,24 +584,41 @@ export default defineWorkflow({
 });
 `;
 
-    writeFileSync(filePath, source, "utf-8");
-
+    if (!flags.force && existsSync(filePath)) {
+      throw new Error(`File already exists: ${filePath}. Use --id <new-id> for another watcher or --force to replace after verification.`);
+    }
     const store = new SlingrunStore(dbPath);
+    const staging = mkdtempSync(join(dir, ".watch-"));
+    const candidate = join(staging, `${id}.ts`);
     let checkRun;
     try {
-      if (typeof flags.slack === "string") store.setSecret(id, "SLACK_WEBHOOK_URL", flags.slack);
-      if (typeof flags.discord === "string") store.setSecret(id, "DISCORD_WEBHOOK_URL", flags.discord);
-
+      writeFileSync(candidate, source);
       checkRun = await executeWorkflowFile({
-        filePath,
+        filePath: candidate,
         workflowId: id,
         input: selector ? { url: rawUrl, selector } : { url: rawUrl },
         dryRun: true,
         trigger: "cli",
         store,
       });
+      if (checkRun.status !== "ok") {
+        const message = checkRun.error || "Live verification failed";
+        if (!asJson) throw new Error(message);
+        console.log(JSON.stringify({
+          ok: false, error: { message }, id, cron, deployed: null,
+          verifiedRun: { status: checkRun.status, durationMs: checkRun.durationMs, error: message, output: null },
+        }));
+        process.exitCode = 1;
+        return;
+      }
+      // Same filesystem: publish the verified bytes atomically, without clobbering a racing writer.
+      if (flags.force) renameSync(candidate, filePath);
+      else linkSync(candidate, filePath);
+      if (typeof flags.slack === "string") store.setSecret(id, "SLACK_WEBHOOK_URL", flags.slack);
+      if (typeof flags.discord === "string") store.setSecret(id, "DISCORD_WEBHOOK_URL", flags.discord);
     } finally {
       store.close();
+      rmSync(staging, { recursive: true, force: true });
     }
 
     let deployedInfo: Record<string, unknown> | null = null;
@@ -565,19 +627,14 @@ export default defineWorkflow({
         typeof flags.url === "string" ? flags.url : undefined,
         typeof flags.token === "string" ? flags.token : undefined,
       );
-      if (typeof flags.slack === "string") {
-        await fetch(`${cfg.url}/v1/secrets`, {
+      for (const [key, value] of [["SLACK_WEBHOOK_URL", flags.slack], ["DISCORD_WEBHOOK_URL", flags.discord]]) {
+        if (typeof value !== "string") continue;
+        const saved = await fetch(`${cfg.url}/v1/secrets`, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${cfg.token}` },
-          body: JSON.stringify({ workflowId: id, key: "SLACK_WEBHOOK_URL", value: flags.slack }),
+          body: JSON.stringify({ workflowId: id, key, value }),
         });
-      }
-      if (typeof flags.discord === "string") {
-        await fetch(`${cfg.url}/v1/secrets`, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${cfg.token}` },
-          body: JSON.stringify({ workflowId: id, key: "DISCORD_WEBHOOK_URL", value: flags.discord }),
-        });
+        if (!saved.ok) throw new Error(`Could not save ${key} (HTTP ${saved.status}). Deployment cancelled.`);
       }
       const depRes = await fetch(`${cfg.url}/v1/deploy`, {
         method: "POST",
@@ -615,10 +672,11 @@ export default defineWorkflow({
     }
 
     console.log(`✓ Created watcher: ${filePath}`);
-    if (checkRun.status === "ok") {
-      console.log(`✓ Verified live (${checkRun.durationMs}ms): ${JSON.stringify(checkRun.output)}`);
+    const uptime = checkRun.output as { ok?: boolean; status?: number } | null;
+    if (!selector && uptime?.ok === false) {
+      console.log(`! Initial uptime check: DOWN (HTTP ${uptime.status || "unavailable"}). Monitoring for recovery.`);
     } else {
-      console.log(`! Local verification warning: ${checkRun.error}`);
+      console.log(`✓ Verified live (${checkRun.durationMs}ms): ${JSON.stringify(checkRun.output)}`);
     }
     if (deployedInfo) {
       console.log("");
@@ -723,6 +781,7 @@ export default defineWorkflow({
   if (command === "inspect") {
     const file = positionals[0];
     if (!file) throw new Error("Usage: slingrun inspect <workflow.ts> [--json]");
+    if (!existsSync(file)) throw new Error(`Workflow file not found: ${file}. Run "slingrun list" to find available workflows.`);
     const meta = await inspectWorkflowFile(file);
     if (asJson) {
       console.log(JSON.stringify({ ok: true, workflow: meta }, null, 2));
@@ -761,6 +820,7 @@ export default defineWorkflow({
     if (!file) {
       throw new Error("Usage: slingrun test <workflow.ts> [--input '{...}'|@file] [--stdin] [--dry-run] [--json]");
     }
+    if (!existsSync(file)) throw new Error(`Workflow file not found: ${file}. Run "slingrun list" to find available workflows.`);
     const meta = await inspectWorkflowFile(file);
 
     let input: unknown;
@@ -789,7 +849,7 @@ export default defineWorkflow({
         store,
       });
       if (asJson) {
-        console.log(JSON.stringify({ ok: record.status === "ok", ...record }, null, 2));
+        console.log(JSON.stringify({ ok: record.status === "ok", ...record, error: record.error ? { message: record.error } : null }, null, 2));
       } else {
         console.log(
           `[${record.status.toUpperCase()}] ${record.workflowId} (${record.durationMs}ms)${dryRun ? " [dry-run]" : ""}`,
@@ -1035,7 +1095,7 @@ export default defineWorkflow({
     return;
   }
 
-  throw new Error(`Unknown command: ${command}`);
+  throw new Error(`Unknown command: ${command}.` + suggestion(command, Object.keys(COMMAND_OPTIONS)));
 }
 
 const wantsJson = process.argv.includes("--json");

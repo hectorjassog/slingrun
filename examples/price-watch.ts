@@ -9,8 +9,8 @@ export default defineWorkflow({
     webhook: true,
     mcp: true,
     defaultInput: {
-      url: "https://example.com",
-      selector: "h1",
+      url: "https://slingrun.com",
+      selector: "#cloud h3",
       notifyEmail: "alerts@slingrun.com",
     },
   },
@@ -21,6 +21,7 @@ export default defineWorkflow({
   }),
   async run({ input, state, browser, email, log }) {
     const page = await browser.text(input.url, input.selector);
+    if (page.status < 200 || page.status >= 300) throw new Error(`Target returned HTTP ${page.status}`);
     if (!page.text) {
       throw new Error(`Selector "${input.selector}" matched no text on ${input.url}`);
     }

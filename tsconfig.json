@@ -5,6 +5,7 @@
     "moduleResolution": "NodeNext",
     "strict": true,
     "noEmit": true,
+    "paths": { "slingrun": ["./src/sdk/index.ts"] },
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": ["node"]

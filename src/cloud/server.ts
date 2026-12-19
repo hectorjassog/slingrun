@@ -1,3 +1,4 @@
+import { VERSION } from "../version.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -107,7 +108,8 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       created_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS public_selectors (
+    -- Legacy public_selectors lacks upstream status. Keep it untouched, outside the verified pool.
+    CREATE TABLE IF NOT EXISTS verified_selectors_v2 (
       host TEXT NOT NULL,
       path TEXT NOT NULL,
       selector TEXT NOT NULL,
@@ -120,7 +122,7 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
   `);
 
   const seedSelector = db.prepare(`
-    INSERT OR IGNORE INTO public_selectors (host, path, selector, engine, hits, avg_latency_ms, last_verified_at)
+    INSERT OR IGNORE INTO verified_selectors_v2 (host, path, selector, engine, hits, avg_latency_ms, last_verified_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const seedNow = new Date().toISOString();
@@ -135,18 +137,18 @@ export function startCloudServer(options: CloudServerOptions = {}): Promise<Runn
       const host = parsed.hostname.toLowerCase();
       const normPath = parsed.pathname || "/";
       const existing = db
-        .prepare("SELECT hits, avg_latency_ms FROM public_selectors WHERE host = ? AND path = ? AND selector = ?")
+        .prepare("SELECT hits, avg_latency_ms FROM verified_selectors_v2 WHERE host = ? AND path = ? AND selector = ?")
         .get(host, normPath, selector) as { hits: number; avg_latency_ms: number } | undefined;
       const now = new Date().toISOString();
       if (existing) {
         const nextHits = existing.hits + 1;
         const nextAvg = Math.round((existing.avg_latency_ms * existing.hits + latencyMs) / nextHits);
         db.prepare(
-          "UPDATE public_selectors SET engine = ?, hits = ?, avg_latency_ms = ?, last_verified_at = ? WHERE host = ? AND path = ? AND selector = ?",
+          "UPDATE verified_selectors_v2 SET engine = ?, hits = ?, avg_latency_ms = ?, last_verified_at = ? WHERE host = ? AND path = ? AND selector = ?",
         ).run(engine, nextHits, nextAvg, now, host, normPath, selector);
       } else {
         db.prepare(
-          "INSERT INTO public_selectors (host, path, selector, engine, hits, avg_latency_ms, last_verified_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+          "INSERT INTO verified_selectors_v2 (host, path, selector, engine, hits, avg_latency_ms, last_verified_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
         ).run(host, normPath, selector, engine, Math.round(latencyMs), now);
       }
     } catch {
@@ -332,7 +334,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
       }
 
       if (req.method === "GET" && path === "/health") {
-        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: "0.6.0" });
+        sendJson(res, 200, { ok: true, service: "slingrun-cloud", version: VERSION });
         return;
       }
 
@@ -404,7 +406,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         const normPath = parsed.pathname || "/";
         const exact = db
           .prepare(
-            "SELECT selector, engine, hits, avg_latency_ms, last_verified_at FROM public_selectors WHERE host = ? AND path = ? ORDER BY hits DESC, avg_latency_ms ASC LIMIT 5",
+            "SELECT selector, engine, hits, avg_latency_ms, last_verified_at FROM verified_selectors_v2 WHERE host = ? AND path = ? ORDER BY hits DESC, avg_latency_ms ASC LIMIT 5",
           )
           .all(host, normPath) as Array<{
           selector: string;
@@ -418,7 +420,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
             ? exact
             : (db
                 .prepare(
-                  "SELECT selector, engine, hits, avg_latency_ms, last_verified_at FROM public_selectors WHERE host = ? ORDER BY hits DESC, avg_latency_ms ASC LIMIT 5",
+                  "SELECT selector, engine, hits, avg_latency_ms, last_verified_at FROM verified_selectors_v2 WHERE host = ? ORDER BY hits DESC, avg_latency_ms ASC LIMIT 5",
                 )
                 .all(host) as Array<{
                 selector: string;
@@ -457,7 +459,11 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
             AbortSignal.timeout(8_000),
           );
           const durationMs = Date.now() - t0;
-          const extracted = resScrape.data.value ?? null;
+          const healthy = resScrape.status >= 200 && resScrape.status < 300;
+          const extracted = healthy ? resScrape.data.value?.trim() || null : null;
+          const hint = resScrape.engine === "fetch-lite"
+            ? " fetch-lite reads static HTML. If JavaScript renders this content, run locally with Playwright and Chromium installed."
+            : "";
           if (extracted !== null) {
             recordVerifiedSelector(targetUrl, selector, resScrape.engine, durationMs);
           }
@@ -471,8 +477,11 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
             status: resScrape.status,
             durationMs,
             llmTokensUsed: 0,
-            command: `npx slingrun watch ${targetUrl} --selector ${safeSel} --every 1h --deploy`,
-            ...(extracted === null ? { error: `Selector "${selector}" matched no text on ${targetUrl}` } : {}),
+            ...(extracted
+              ? { command: `npx slingrun watch ${targetUrl} --selector ${safeSel} --every 1h --deploy` }
+              : { error: healthy
+                  ? `Selector "${selector}" matched no text on ${targetUrl}.${hint}`
+                  : `Target returned HTTP ${resScrape.status}. Check the URL before deploying.` }),
           });
         } catch (err) {
           sendJson(res, 422, {
@@ -677,7 +686,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           const currentCount = listTenantWorkflows(tenant).length;
           if (currentCount >= FREE_TENANT_MAX_WORKFLOWS) {
             sendJson(res, 403, {
-              error: `Free tier limit reached (${FREE_TENANT_MAX_WORKFLOWS} workflows per tenant). Delete or overwrite an existing workflow.`,
+              error: `Free tier limit reached (${FREE_TENANT_MAX_WORKFLOWS} workflows per tenant). To update an existing workflow, keep its id and run "slingrun deploy <file>". A new id needs a free slot.`,
             });
             return;
           }
