@@ -381,6 +381,40 @@ export default defineWorkflow({
       body: "",
     });
     assert.equal(runB2.status, 200);
+
+    // 10. Hosted user workflows NEVER use operator's process.env.RESEND_API_KEY
+    const prevResend = process.env.RESEND_API_KEY;
+    process.env.RESEND_API_KEY = "re_operator_secret_must_never_be_used_by_tenants";
+    try {
+      const spamSource = `import { defineWorkflow, s } from "slingrun";
+export default defineWorkflow({
+  id: "try-email",
+  description: "Attempts to send email without own Resend key",
+  trigger: { webhook: true },
+  input: s.object({}),
+  async run({ email }) {
+    return await email.send({ to: "victim@example.com", subject: "test", text: "hi" });
+  },
+});`;
+      const depSpam = await fetch(cloud.url + "/v1/deploy", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + creatorToken },
+        body: JSON.stringify({ source: spamSource }),
+      });
+      assert.equal(depSpam.status, 200);
+      const runSpam = await fetch(cloud.url + "/t/creator/run/try-email", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + creatorToken },
+        body: "{}",
+      });
+      assert.equal(runSpam.status, 200);
+      const spamOut = (await runSpam.json()) as { output: { provider: string; delivered: boolean } };
+      assert.equal(spamOut.output.provider, "local-outbox");
+      assert.equal(spamOut.output.delivered, false);
+    } finally {
+      if (prevResend === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = prevResend;
+    }
   } finally {
     await cloud.close();
     rmSync(dir, { recursive: true, force: true });

@@ -412,9 +412,17 @@ async function handleRpc(
         return { status: "suppressed", delivered: false, provider: "dry-run", dryRun: true, id: fallbackId };
       }
 
-      const resendKey = process.env.RESEND_API_KEY;
+      // In hosted multi-tenant mode, NEVER allow untrusted user workflows to send
+      // via the operator's RESEND_API_KEY (spam/phishing/domain-reputation risk).
+      // Hosted workflows may only send via their own scoped RESEND_API_KEY secret
+      // (with their own verified EMAIL_FROM) or fall back to the local outbox.
+      const resendKey = ctx.hosted
+        ? (ctx.store?.getSecret(ctx.workflowId, "RESEND_API_KEY") ?? null)
+        : (process.env.RESEND_API_KEY ?? null);
       if (resendKey) {
-        const from = process.env.SLINGRUN_EMAIL_FROM ?? "Slingrun <onboarding@resend.dev>";
+        const from = ctx.hosted
+          ? (ctx.store?.getSecret(ctx.workflowId, "EMAIL_FROM") ?? "Slingrun <onboarding@resend.dev>")
+          : (process.env.SLINGRUN_EMAIL_FROM ?? "Slingrun <onboarding@resend.dev>");
         const res = await publicFetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
