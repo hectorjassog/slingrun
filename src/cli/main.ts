@@ -37,7 +37,7 @@ interface CloudConfig {
   token: string;
 }
 
-const BOOLEAN_FLAGS = new Set(["force", "json", "dry-run", "example", "stdin", "deploy", "help", "h"]);
+const BOOLEAN_FLAGS = new Set(["force", "json", "dry-run", "example", "stdin", "deploy", "sample", "help", "h"]);
 const DEFAULT_CLOUD_URL = "https://slingrun.com";
 
 function parseEveryToCron(every: string): string {
@@ -101,7 +101,7 @@ const COMMAND_OPTIONS: Record<string, string> = {
   watch: "selector every id dir slack discord deploy force url token",
   clone: "dir deploy force url token", init: "template", test: "input stdin dry-run",
   dev: "port", serve: "port", cloud: "port host data-dir public-url",
-  login: "tenant url token", deploy: "url token", rm: "url token", runs: "workflow limit",
+  login: "tenant url token", deploy: "url token", share: "title sample url token", pause: "url token", resume: "url token", rm: "url token", runs: "workflow limit",
   inspect: "", list: "", recipes: "", demo: "", secrets: "", mcp: "", help: "",
 };
 
@@ -208,6 +208,9 @@ Usage:
   slingrun runs [--workflow <id>] [--json]             View recent runs from local SQLite store
   slingrun login [--tenant <name>] [--url ...]         Authenticate or create a Slingrun Cloud tenant token
   slingrun deploy <file|dir> [--url ...]               Deploy workflow(s) to Slingrun Cloud (auto-provisions free tier)
+  slingrun share <file> [--title "..."] [--sample]     Create a shareable browser link (/s/<id>) for any workflow
+  slingrun pause <workflowId> [--url ...]              Pause scheduled runs for a deployed Cloud workflow
+  slingrun resume <workflowId> [--url ...]             Resume scheduled runs for a deployed Cloud workflow
   slingrun rm <workflowId> [--url ...]                 Delete a deployed workflow from Slingrun Cloud
   slingrun cloud [--port 4200]                         Run the self-hostable Slingrun Cloud control plane
 `.trim());
@@ -525,7 +528,6 @@ export default defineWorkflow({
     const key = \`last:\${input.url}:\${input.selector}\`;
     const previous = await state.get<string>(key);
     const changed = previous !== null && previous !== text;
-    await state.set(key, text);
     log("Checked watched selector", { engine, previous, current: text, changed });
     if (changed) {
       const msg = \`[Slingrun] \${input.url} (\${input.selector}) changed: "\${previous}" -> "\${text}"\`;
@@ -537,6 +539,7 @@ export default defineWorkflow({
         await email.send({ to: "alerts@slingrun.com", subject: "Change detected", text: msg });
       }
     }
+    await state.set(key, text);
     return { url: input.url, selector: input.selector, previous, current: text, changed, engine };
   },
 });
@@ -569,7 +572,6 @@ export default defineWorkflow({
     const latencyMs = Date.now() - t0;
     const prevOk = await state.get<boolean>(\`up:\${input.url}\`);
     const flipped = prevOk !== null && prevOk !== ok;
-    await state.set(\`up:\${input.url}\`, ok);
     log("Checked uptime", { url: input.url, ok, status, latencyMs, flipped });
     if (flipped) {
       const msg = ok
@@ -580,6 +582,7 @@ export default defineWorkflow({
       if (slackUrl) await notify.slack(slackUrl, msg);
       if (discordUrl) await notify.discord(discordUrl, msg);
     }
+    await state.set(\`up:\${input.url}\`, ok);
     return { url: input.url, ok, status, latencyMs, flipped };
   },
 });
@@ -1104,9 +1107,14 @@ export default defineWorkflow({
     validateWorkflowId(wfId);
     const existing = loadCloudConfig();
     const url = (typeof flags.url === "string" ? flags.url : existing?.url ?? DEFAULT_CLOUD_URL).replace(/\/$/, "");
-    const token = typeof flags.token === "string" ? flags.token : existing?.token;
+    const token =
+      typeof flags.token === "string"
+        ? flags.token
+        : existing && existing.url.replace(/\/$/, "") === url
+          ? existing.token
+          : undefined;
     if (!token) {
-      throw new Error("Not logged in to Slingrun Cloud. Run `slingrun login` first.");
+      throw new Error(`Not logged in to ${url}. Run \`slingrun login --url ${url}\` or pass --token.`);
     }
     const res = await fetch(`${url}/v1/workflows/${encodeURIComponent(wfId)}`, {
       method: "DELETE",
@@ -1120,6 +1128,107 @@ export default defineWorkflow({
       console.log(JSON.stringify(body, null, 2));
     } else {
       console.log(`✓ Removed workflow "${wfId}" from ${url}`);
+    }
+    return;
+  }
+
+  if (command === "pause" || command === "resume") {
+    const wfId = positionals[0];
+    if (!wfId) {
+      throw new Error(`Usage: slingrun ${command} <workflowId> [--url ...] [--token ...] [--json]`);
+    }
+    validateWorkflowId(wfId);
+    const existing = loadCloudConfig();
+    const url = (typeof flags.url === "string" ? flags.url : existing?.url ?? DEFAULT_CLOUD_URL).replace(/\/$/, "");
+    const token =
+      typeof flags.token === "string"
+        ? flags.token
+        : existing && existing.url.replace(/\/$/, "") === url
+          ? existing.token
+          : undefined;
+    if (!token) {
+      throw new Error(`Not logged in to ${url}. Run \`slingrun login --url ${url}\` or pass --token.`);
+    }
+    const res = await fetch(`${url}/v1/workflows/${encodeURIComponent(wfId)}/${command}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(`Failed to ${command} ${wfId}: ${String(body.error ?? res.status)}`);
+    }
+    if (asJson) {
+      console.log(JSON.stringify(body, null, 2));
+    } else {
+      console.log(`✓ ${command === "pause" ? "Paused" : "Resumed"} workflow "${wfId}" on ${url}`);
+    }
+    return;
+  }
+
+  if (command === "share") {
+    const target = positionals[0];
+    if (!target) {
+      throw new Error('Usage: slingrun share <file> [--title "..."] [--url ...] [--token ...] [--json]');
+    }
+    const absTarget = resolve(target);
+    if (!existsSync(absTarget)) {
+      throw new Error(`Workflow file not found: ${absTarget}`);
+    }
+    const source = readFileSync(absTarget, "utf-8");
+    const meta = await inspectWorkflowFile(absTarget);
+
+    let sampleOutput: unknown = undefined;
+    if (flags.sample) {
+      try {
+        const store = new SlingrunStore(":memory:");
+        try {
+          const dry = await executeWorkflowFile({
+            filePath: absTarget,
+            workflowId: meta.id,
+            input: meta.trigger.defaultInput ?? {},
+            dryRun: true,
+            trigger: "cli",
+            timeoutMs: Math.min(meta.timeoutMs, 8_000),
+            store,
+          });
+          if (dry.status === "ok" && dry.output !== undefined && dry.output !== null) {
+            sampleOutput = dry.output;
+          }
+        } finally {
+          store.close();
+        }
+      } catch {
+        // Optional sample preview failure should not block sharing
+      }
+    }
+
+    const cfg = await ensureCloudCredentials(
+      typeof flags.url === "string" ? flags.url : undefined,
+      typeof flags.token === "string" ? flags.token : undefined,
+    );
+    const res = await fetch(`${cfg.url}/v1/shares`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${cfg.token}`,
+      },
+      body: JSON.stringify({
+        source,
+        title: typeof flags.title === "string" ? flags.title : meta.id,
+        sampleOutput,
+      }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(`Failed to create share link: ${String(body.error ?? res.status)}`);
+    }
+    if (asJson) {
+      console.log(JSON.stringify(body, null, 2));
+    } else {
+      console.log(`✓ Created immutable share link for "${String(body.title)}"`);
+      console.log(`  Link:     ${String(body.shareUrl)}`);
+      console.log(`  Markdown: ${String(body.markdownLink)}`);
+      console.log(`  Note:     Workflow source is visible read-only on the share page. Never share files containing literal secrets.`);
     }
     return;
   }

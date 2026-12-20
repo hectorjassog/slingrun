@@ -180,6 +180,213 @@ it("does not backfill the startup minute or double-run a scheduled minute", () =
   } finally { scheduler.stop(); }
 });
 
+it("supports end-to-end immutable share links, email-code browser auth, two independent recipients, idempotency, pause, and CSRF protection", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sr-share-e2e-"));
+  const cloud = await startCloudServer({ port: 0, dataDir: dir });
+  try {
+    // 1. Creator registers and shares a custom workflow (supplier reorder digest)
+    const reg = await fetch(cloud.url + "/v1/auth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tenant: "creator" }),
+    });
+    const { token: creatorToken } = (await reg.json()) as { token: string };
+
+    const digestSource = `import { defineWorkflow, s } from "slingrun";
+export default defineWorkflow({
+  id: "reorder-digest",
+  description: "Lists sample inventory items below your reorder threshold.",
+  trigger: { cron: "0 9 * * 1-5", webhook: true, mcp: true, defaultInput: { storeName: "Main", threshold: 10, includeZero: false } },
+  input: s.object({
+    storeName: s.string().min(1),
+    threshold: s.number().min(0).max(500),
+    includeZero: s.boolean().default(false),
+  }),
+  async run({ input, state }) {
+    const items = [
+      { sku: "A1", qty: 0 },
+      { sku: "B2", qty: 4 },
+      { sku: "C3", qty: 12 },
+    ];
+    const low = items.filter(i => i.qty < input.threshold && (input.includeZero || i.qty > 0));
+    const runs = ((await state.get("runs")) ?? 0) + 1;
+    await state.set("runs", runs);
+    return { storeName: input.storeName, threshold: input.threshold, includeZero: input.includeZero, lowCount: low.length, runs };
+  },
+});`;
+
+    const shareRes = await fetch(cloud.url + "/v1/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + creatorToken },
+      body: JSON.stringify({ source: digestSource, title: "Supplier Reorder Digest", sampleOutput: { lowCount: 1 } }),
+    });
+    assert.equal(shareRes.status, 201);
+    const { shareId } = (await shareRes.json()) as { shareId: string };
+
+    // 2. GET /s/:shareId is read-only, noindex, clickjacking-protected, renders form controls & sample output
+    const sharePage = await fetch(cloud.url + "/s/" + shareId);
+    assert.equal(sharePage.status, 200);
+    assert.equal(sharePage.headers.get("content-security-policy"), "frame-ancestors 'none'");
+    const html = await sharePage.text();
+    assert.match(html, /noindex, nofollow/);
+    assert.match(html, /Supplier Reorder Digest/);
+    assert.match(html, /name="threshold"/);
+    assert.match(html, /name="includeZero"/);
+
+    // Oversized sampleOutput (>32 KiB) is omitted instead of producing invalid truncated JSON
+    const hugeShare = await fetch(cloud.url + "/v1/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + creatorToken },
+      body: JSON.stringify({ source: digestSource, title: "Huge Sample", sampleOutput: { blob: "x".repeat(40_000) } }),
+    });
+    assert.equal(hugeShare.status, 201);
+    const { shareId: hugeId } = (await hugeShare.json()) as { shareId: string };
+    assert.equal((await fetch(cloud.url + "/s/" + hugeId)).status, 200);
+
+    // Login CSRF blocked on email verify (cross-origin or text/plain)
+    const loginCsrf = await fetch(cloud.url + "/v1/auth/email/verify", {
+      method: "POST",
+      headers: { "content-type": "text/plain", origin: "https://evil.example" },
+      body: JSON.stringify({ email: "victim@shop.example", code: "123456" }),
+    });
+    assert.equal(loginCsrf.status, 403);
+
+    // Helper for email-code browser sign-in
+    async function signInBrowser(email: string): Promise<string> {
+      const start = await fetch(cloud.url + "/v1/auth/email/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      assert.equal(start.status, 200);
+      const { devCode } = (await start.json()) as { devCode: string };
+      assert.match(devCode, /^\d{6}$/);
+
+      const verify = await fetch(cloud.url + "/v1/auth/email/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, code: devCode }),
+      });
+      assert.equal(verify.status, 200);
+      const setCookie = verify.headers.get("set-cookie") ?? "";
+      assert.match(setCookie, /sr_session=/);
+      assert.match(setCookie, /HttpOnly/i);
+      return setCookie.split(";")[0];
+    }
+
+    const cookieA = await signInBrowser("alice@shop.example");
+    const cookieB = await signInBrowser("bob@shop.example");
+
+    // 3. CSRF guard blocks cross-origin cookie POST
+    const csrfRes = await fetch(cloud.url + "/v1/shares/" + shareId + "/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA, origin: "https://evil.example" },
+      body: JSON.stringify({ input: { storeName: "A", threshold: 10, includeZero: false } }),
+    });
+    assert.equal(csrfRes.status, 401);
+
+    // 4. Server-side validation rejects invalid range & missing required field
+    const badRange = await fetch(cloud.url + "/v1/shares/" + shareId + "/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA, origin: cloud.url },
+      body: JSON.stringify({ input: { storeName: "Alice", threshold: -5, includeZero: false } }),
+    });
+    assert.equal(badRange.status, 400);
+
+    // 5. Recipient A activates with idempotencyKey; double-tap creates exactly ONE copy
+    const activateA1 = await fetch(cloud.url + "/v1/shares/" + shareId + "/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA, origin: cloud.url },
+      body: JSON.stringify({
+        input: { storeName: "Alice Shop", threshold: 10, includeZero: false },
+        cron: "0 9 * * 1-5",
+        idempotencyKey: "tap-once-123",
+      }),
+    });
+    assert.equal(activateA1.status, 201);
+    const copyA1 = (await activateA1.json()) as { tenant: string; workflowId: string };
+
+    const activateA2 = await fetch(cloud.url + "/v1/shares/" + shareId + "/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA, origin: cloud.url },
+      body: JSON.stringify({
+        input: { storeName: "Alice Shop", threshold: 10, includeZero: false },
+        cron: "0 9 * * 1-5",
+        idempotencyKey: "tap-once-123",
+      }),
+    });
+    assert.equal(activateA2.status, 200);
+    const copyA2 = (await activateA2.json()) as { idempotentReplay: boolean; workflowId: string };
+    assert.equal(copyA2.idempotentReplay, true);
+    assert.equal(copyA2.workflowId, copyA1.workflowId);
+
+    // 6. Recipient B activates with zero threshold & includeZero: true
+    const activateB = await fetch(cloud.url + "/v1/shares/" + shareId + "/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieB, origin: cloud.url },
+      body: JSON.stringify({
+        input: { storeName: "Bob Shop", threshold: 15, includeZero: true },
+        cron: "0 9 * * *",
+        idempotencyKey: "bob-key-1",
+      }),
+    });
+    assert.equal(activateB.status, 201);
+    const copyB = (await activateB.json()) as { tenant: string; workflowId: string };
+    assert.notEqual(copyA1.tenant, copyB.tenant);
+
+    // 7. Both recipients run independently and get distinct outputs & state
+    const runA = await fetch(cloud.url + `/t/${copyA1.tenant}/run/${copyA1.workflowId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA, origin: cloud.url },
+      body: "",
+    });
+    assert.equal(runA.status, 200);
+    const outA = (await runA.json()) as { output: { storeName: string; lowCount: number; includeZero: boolean; runs: number } };
+    assert.deepEqual(outA.output, { storeName: "Alice Shop", threshold: 10, includeZero: false, lowCount: 1, runs: 1 });
+
+    const runB = await fetch(cloud.url + `/t/${copyB.tenant}/run/${copyB.workflowId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieB, origin: cloud.url },
+      body: "",
+    });
+    assert.equal(runB.status, 200);
+    const outB = (await runB.json()) as { output: { storeName: string; lowCount: number; includeZero: boolean; runs: number } };
+    assert.deepEqual(outB.output, { storeName: "Bob Shop", threshold: 15, includeZero: true, lowCount: 3, runs: 1 });
+
+    // 8. Recipient A pauses their copy; Recipient B remains active
+    const pauseA = await fetch(cloud.url + `/v1/workflows/${copyA1.workflowId}/pause`, {
+      method: "POST",
+      headers: { cookie: cookieA, origin: cloud.url },
+    });
+    assert.equal(pauseA.status, 200);
+    const wfA = (await (await fetch(cloud.url + "/v1/workflows", { headers: { cookie: cookieA } })).json()) as {
+      workflows: Array<{ id: string; paused: boolean }>;
+    };
+    const wfB = (await (await fetch(cloud.url + "/v1/workflows", { headers: { cookie: cookieB } })).json()) as {
+      workflows: Array<{ id: string; paused: boolean }>;
+    };
+    assert.equal(wfA.workflows[0].paused, true);
+    assert.equal(wfB.workflows[0].paused, false);
+
+    // 9. Creator revokes share link -> GET /s/:shareId returns 404, existing copies still work
+    const rev = await fetch(cloud.url + "/v1/shares/" + shareId, {
+      method: "DELETE",
+      headers: { authorization: "Bearer " + creatorToken },
+    });
+    assert.equal(rev.status, 200);
+    assert.equal((await fetch(cloud.url + "/s/" + shareId)).status, 404);
+    const runB2 = await fetch(cloud.url + `/t/${copyB.tenant}/run/${copyB.workflowId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieB, origin: cloud.url },
+      body: "",
+    });
+    assert.equal(runB2.status, 200);
+  } finally {
+    await cloud.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 if (process.env.SLINGRUN_WORKER_IMAGE) {
   it("checks worker readiness before offering production hosting and gates instant signup", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sr-preflight-"));

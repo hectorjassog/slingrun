@@ -159,6 +159,11 @@ export class SlingrunStore {
     return rows.map((r) => r.key);
   }
 
+  purgeWorkflowData(workflowId: string): void {
+    this.db.prepare("DELETE FROM kv_state WHERE workflow_id = ?").run(workflowId);
+    this.db.prepare("DELETE FROM secrets WHERE workflow_id = ?").run(workflowId);
+  }
+
   recordOutbox(email: OutboxEmail): void {
     this.db
       .prepare(
@@ -206,17 +211,23 @@ export class SlingrunStore {
       );
   }
 
-  listRuns(options: { workflowId?: string; limit?: number } = {}): RunRecord[] {
+  listRuns(options: { workflowId?: string; workflowIdPrefix?: string; limit?: number } = {}): RunRecord[] {
     const limit = Math.min(Math.max(options.limit ?? 25, 1), 200);
-    const rows = options.workflowId
-      ? (this.db
-          .prepare(
-            "SELECT * FROM runs WHERE workflow_id = ? ORDER BY created_at DESC LIMIT ?",
-          )
-          .all(options.workflowId, limit) as Array<Record<string, unknown>>)
-      : (this.db
-          .prepare("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?")
-          .all(limit) as Array<Record<string, unknown>>);
+    let rows: Array<Record<string, unknown>>;
+    if (options.workflowId) {
+      rows = this.db
+        .prepare("SELECT * FROM runs WHERE workflow_id = ? ORDER BY created_at DESC LIMIT ?")
+        .all(options.workflowId, limit) as Array<Record<string, unknown>>;
+    } else if (options.workflowIdPrefix) {
+      const escaped = options.workflowIdPrefix.replace(/[\\%_]/g, "\\$&") + "%";
+      rows = this.db
+        .prepare("SELECT * FROM runs WHERE workflow_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?")
+        .all(escaped, limit) as Array<Record<string, unknown>>;
+    } else {
+      rows = this.db
+        .prepare("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?")
+        .all(limit) as Array<Record<string, unknown>>;
+    }
 
     return rows.map((r) => ({
       id: String(r.id),

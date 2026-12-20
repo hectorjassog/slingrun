@@ -42,7 +42,6 @@ export default defineWorkflow({
     ${WATCH_TEXT_CHECK}
     const key = \`watch:\${input.url}::\${input.selector}\`;
     const previous = await state.get<string>(key);
-    await state.set(key, text);
 
     const changed = previous !== null && previous !== text;
     if (changed) {
@@ -52,6 +51,7 @@ export default defineWorkflow({
       if (slack) await notify.slack(slack, msg);
       if (discord) await notify.discord(discord, msg);
     }
+    await state.set(key, text);
 
     log("Checked target", { url: input.url, engine, changed });
     return { url: input.url, selector: input.selector, engine, previous, current: text, changed };
@@ -110,9 +110,6 @@ export default defineWorkflow({
         link: h.url ?? \`https://news.ycombinator.com/item?id=\${h.objectID}\`,
       }));
 
-    for (const item of fresh) seen.add(item.id);
-    await state.set(seenKey, [...seen].slice(-300));
-
     if (fresh.length > 0) {
       const lines = fresh.slice(0, 5).map((f) => \`• [\${f.points} pts] \${f.title} — \${f.link}\`).join("\\n");
       const msg = \`[hn-radar] \${fresh.length} new HN match(es) for "\${input.query}":\\n\${lines}\`;
@@ -121,6 +118,9 @@ export default defineWorkflow({
       if (slack) await notify.slack(slack, msg);
       if (discord) await notify.discord(discord, msg);
     }
+
+    for (const item of fresh) seen.add(item.id);
+    await state.set(seenKey, [...seen].slice(-300));
 
     log("Polled Hacker News", { query: input.query, newCount: fresh.length });
     return { query: input.query, newCount: fresh.length, stories: fresh.slice(0, 10) };
@@ -157,7 +157,6 @@ export default defineWorkflow({
     ${WATCH_TEXT_CHECK}
     const key = \`competitor:\${input.url}::\${input.selector}\`;
     const previous = await state.get<string>(key);
-    await state.set(key, text);
 
     const changed = previous !== null && previous !== text;
     if (changed) {
@@ -167,6 +166,7 @@ export default defineWorkflow({
       if (slack) await notify.slack(slack, msg);
       if (discord) await notify.discord(discord, msg);
     }
+    await state.set(key, text);
 
     log("Checked competitor", { url: input.url, changed, engine });
     return { url: input.url, selector: input.selector, previous, current: text, changed };
@@ -219,7 +219,6 @@ export default defineWorkflow({
     const latencyMs = Date.now() - t0;
     const key = \`uptime:\${input.url}\`;
     const prev = await state.get<{ ok: boolean }>(key);
-    await state.set(key, { ok, status, latencyMs, checkedAt: new Date().toISOString() });
 
     const flipped = prev !== null && prev.ok !== ok;
     if (flipped) {
@@ -231,6 +230,7 @@ export default defineWorkflow({
       if (slack) await notify.slack(slack, msg);
       if (discord) await notify.discord(discord, msg);
     }
+    await state.set(key, { ok, status, latencyMs, checkedAt: new Date().toISOString() });
 
     log("Health check complete", { url: input.url, ok, status, latencyMs, flipped });
     return { url: input.url, ok, status, latencyMs, flipped, error };
@@ -282,7 +282,6 @@ export default defineWorkflow({
 
     const key = \`gh:\${input.repo.toLowerCase()}\`;
     const prev = await state.get<{ stars: number; latestTag: string | null }>(key);
-    await state.set(key, { stars, latestTag });
 
     const starDelta = prev ? stars - prev.stars : 0;
     const newRelease = latestTag !== null && prev !== null && prev.latestTag !== latestTag;
@@ -294,6 +293,7 @@ export default defineWorkflow({
       if (slack) await notify.slack(slack, msg);
       if (discord) await notify.discord(discord, msg);
     }
+    await state.set(key, { stars, latestTag });
 
     log("Checked GitHub repo", { repo: input.repo, stars, starDelta, latestTag, newRelease });
     return { repo: input.repo, stars, starDelta, latestTag, newRelease };

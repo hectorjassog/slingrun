@@ -43,7 +43,6 @@ export default defineWorkflow({
     const key = \`last:\${input.url}:\${input.selector}\`;
     const previous = await state.get<string>(key);
     const changed = previous !== null && previous !== text;
-    await state.set(key, text);
 
     log("Checked target", { engine, previous, current: text, changed });
 
@@ -56,6 +55,7 @@ export default defineWorkflow({
         await email.send({ to: "alerts@example.com", subject: "Price change detected", text: msg });
       }
     }
+    await state.set(key, text);
 
     return { url: input.url, previous, current: text, changed, engine };
   },
@@ -97,7 +97,6 @@ export default defineWorkflow({
     const latencyMs = Date.now() - start;
     const prevOk = await state.get<boolean>(\`up:\${input.url}\`);
     const flipped = prevOk !== null && prevOk !== ok;
-    await state.set(\`up:\${input.url}\`, ok);
 
     log("Checked uptime", { url: input.url, ok, status, latencyMs, flipped });
 
@@ -110,6 +109,7 @@ export default defineWorkflow({
       if (slackUrl) await notify.slack(slackUrl, msg);
       if (discordUrl) await notify.discord(discordUrl, msg);
     }
+    await state.set(\`up:\${input.url}\`, ok);
 
     return { url: input.url, ok, status, latencyMs, flipped };
   },
