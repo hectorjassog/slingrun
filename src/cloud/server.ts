@@ -16,6 +16,7 @@ import { validateWorkflowId } from "../sdk/index.ts";
 import { CronScheduler, nextCronRun, validateCron } from "../server/cron.ts";
 import { handleMcpMessage } from "../server/mcp.ts";
 import { getSeoPageHtml, renderLlmsFullTxt, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from "./pages.ts";
+import { directoryRpc, type OwnerStatus } from "./directory.ts";
 import { PUBLIC_RECIPES, getPublicRecipe } from "./recipes.ts";
 import { renderDashboardHtml, renderSharePageHtml } from "./share-ui.ts";
 import type { ShareRecord } from "./share-ui.ts";
@@ -334,6 +335,9 @@ export async function startCloudServer(options: CloudServerOptions = {}): Promis
     ? readFileSync(LANDING_HTML_PATH, "utf-8")
     : "<h1>slingrun cloud</h1>";
 
+  const demoPath = resolve(PROJECT_ROOT, "site/directory-demo.mp4");
+  const directoryDemo = existsSync(demoPath) ? readFileSync(demoPath) : null;
+
   function authenticateSession(req: IncomingMessage): { tenant: string; email: string } | null {
     const rawCookie = parseCookie(req, "sr_session");
     if (!rawCookie) return null;
@@ -509,6 +513,71 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         return;
       }
       const effectiveBase = baseUrl || `http://${req.headers.host ?? "127.0.0.1"}`;
+
+      if (directoryDemo && path === "/directory-demo.mp4" && (req.method === "GET" || req.method === "HEAD")) {
+        const size = directoryDemo.length;
+        const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
+        const start = range ? Number(range[1]) : 0;
+        const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+        if (start > end) {
+          res.writeHead(416, { "content-range": `bytes */${size}` }).end();
+          return;
+        }
+        res.writeHead(range ? 206 : 200, {
+          "content-type": "video/mp4",
+          "content-length": end - start + 1,
+          "accept-ranges": "bytes",
+          ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
+        });
+        res.end(req.method === "HEAD" ? undefined : directoryDemo.subarray(start, end + 1));
+        return;
+      }
+
+      if (path === "/.well-known/openai-apps-challenge" && process.env.OPENAI_APPS_CHALLENGE &&
+          (req.method === "GET" || req.method === "HEAD")) {
+        res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+        res.end(process.env.OPENAI_APPS_CHALLENGE);
+        return;
+      }
+
+      if (path === "/mcp" || path === "/mcp/manage") {
+        res.setHeader("cache-control", "no-store");
+        if (req.headers.origin && req.headers.origin !== new URL(effectiveBase).origin) {
+          sendJson(res, 403, { error: "Invalid origin" });
+          return;
+        }
+        if (req.method !== "POST") {
+          res.writeHead(405, { allow: "POST" }).end();
+          return;
+        }
+        if (!checkRateLimit(req, "directory", 180)) {
+          sendJson(res, 429, { error: "Try again later" });
+          return;
+        }
+        let owner: OwnerStatus | undefined;
+        if (path === "/mcp/manage") {
+          const tenant = req.headers.authorization && authenticate(req);
+          if (!tenant) {
+            res.setHeader("www-authenticate", "Bearer");
+            sendJson(res, 401, { error: "Cloud bearer token required" });
+            return;
+          }
+          const prefix = tenant + ":";
+          owner = {
+            workflows: () => listTenantWorkflows(tenant).map(({ id, paused, trigger }) => ({
+              id, paused, cron: trigger.cron ?? null,
+            })),
+            runs: () => runtimeStore.listRuns({ workflowIdPrefix: prefix, limit: 20 })
+              .map(({ workflowId, trigger, status, durationMs, createdAt }) => ({
+                workflowId: workflowId.slice(prefix.length), trigger, status, durationMs, createdAt,
+              })),
+          };
+        }
+        const reply = directoryRpc(await readBody(req, 16384), owner);
+        if (!reply) res.writeHead(202).end();
+        else sendJson(res, 200, reply);
+        return;
+      }
 
       if ((req.method === "GET" || req.method === "HEAD") && path === "/favicon.ico") {
         res.writeHead(200, {

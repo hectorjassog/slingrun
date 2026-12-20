@@ -169,3 +169,33 @@ export class CronScheduler {
     }
   }
 }
+
+/** Forecast Slingrun Cloud's UTC schedule. Compile each field once to bound work on public requests. */
+export function forecastCloudCron(expression: string, now = Date.now()) {
+  validateCron(expression);
+  const [minute, hour, dom, month, dow] = expression.trim().split(/\s+/);
+  const minutes = Array.from({ length: 60 }, (_, i) => i).filter((i) => matchesField(minute, i, 0, 59));
+  const hours = Array.from({ length: 24 }, (_, i) => i).filter((i) => matchesField(hour, i, 0, 23));
+  const dayMs = 86_400_000;
+  const start = Math.floor(now / dayMs) * dayMs;
+  const nextRuns: string[] = [];
+  let runsIn30Days = 0;
+  // Both calendar fields must match, just as in matchesCron. Count (now, now + 30 days].
+  for (let day = start; day <= start + 30 * dayMs; day += dayMs) {
+    const d = new Date(day);
+    if (
+      !matchesField(month, d.getUTCMonth() + 1, 1, 12) ||
+      !matchesField(dom, d.getUTCDate(), 1, 31) ||
+      !matchesField(dow, d.getUTCDay(), 0, 7, true)
+    )
+      continue;
+    for (const h of hours)
+      for (const m of minutes) {
+        const at = day + (h * 60 + m) * 60000;
+        if (at <= now || at > now + 30 * dayMs) continue;
+        runsIn30Days++;
+        if (nextRuns.length < 5) nextRuns.push(new Date(at).toISOString());
+      }
+  }
+  return { cron: expression, timezone: "UTC", asOf: new Date(now).toISOString(), nextRuns, runsIn30Days };
+}

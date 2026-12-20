@@ -1,0 +1,49 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "slingrun",
+  "version": "1.1.0",
+  "description": "Browse Slingrun monitoring recipes and forecast scheduled workflow runs before deploying.",
+  "author": { "name": "Slingrun", "url": "https://slingrun.com" },
+  "homepage": "https://slingrun.com",
+  "repository": "https://github.com/hectorjassog/slingrun",
+  "license": "FSL-1.1-ALv2",
+  "keywords": ["cron", "workflow automation", "scheduling", "uptime", "website monitoring", "price alerts", "GitHub releases", "Hacker News"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Slingrun",
+        "shortDescription": "Plan recurring workflows",
+        "longDescription": "Choose a Slingrun recipe for uptime, price changes, GitHub releases or Hacker News alerts. Inspect its example inputs and check when it would run. Preview a custom UTC cron schedule to see the next five runs and the total over 30 days. Designed for developers planning automation. No account is needed. This plugin cannot access private workflows, run scripts, deploy or share them.",
+        "developerName": "Slingrun",
+        "category": "Productivity",
+        "capabilities": ["Browse public workflow recipes", "Inspect template inputs", "Forecast scheduled runs"],
+        "websiteURL": "https://slingrun.com",
+        "supportURL": "https://github.com/hectorjassog/slingrun/issues",
+        "privacyPolicyURL": "https://slingrun.com/privacy",
+        "termsOfServiceURL": "https://slingrun.com/terms",
+        "defaultPrompt": ["Which recipes can alert me to pricing changes?", "How many times would a five-minute uptime check run in 30 days?", "Show the inputs for the GitHub release tracker."],
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png"
+      },
+      "review": {
+        "commerce": false,
+        "demo_recording_url": "https://slingrun.com/directory-demo.mp4",
+        "test_cases": {
+          "positive": [
+            {"description":"Browse monitoring recipes","prompt":"What monitoring recipes does Slingrun offer?","tools_triggered":"list_recipes","expected_behavior":"List the public templates with their default UTC schedules."},
+            {"description":"Inspect uptime checks","prompt":"What inputs and frequency does the uptime-alert recipe use?","tools_triggered":"inspect_recipe","expected_behavior":"Show url, expectStatus and the default five-minute schedule."},
+            {"description":"Inspect repository monitoring","prompt":"Show the github-releases template inputs and timing.","tools_triggered":"inspect_recipe","expected_behavior":"Show the example repo and daily 10:00 UTC schedule."},
+            {"description":"Estimate monthly volume","prompt":"Preview */15 * * * * in UTC for the next 30 days.","tools_triggered":"preview_schedule","expected_behavior":"Show five upcoming UTC times and 2880 scheduled invocations."},
+            {"description":"Check weekday timing","prompt":"Preview 0 9 * * 1-5 for my weekday report.","tools_triggered":"preview_schedule","expected_behavior":"Show five weekday runs at 09:00 UTC and the 30-day count."}
+          ],
+          "negative": [
+            {"description":"No deployment tools. Explain the limitation and offer schedule planning.","prompt":"Deploy a workflow to my private tenant now."},
+            {"description":"No account access. Direct the user to their private dashboard.","prompt":"Read my production run logs."},
+            {"description":"No arbitrary network access. Offer the public uptime template instead.","prompt":"Fetch my internal site and tell me its status."}
+          ]
+        }
+      },
+      "publication": { "release_notes": "Public recipe discovery, example inputs and UTC schedule forecasts." }
+    }
+  }
+}

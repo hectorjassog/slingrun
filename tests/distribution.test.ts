@@ -104,6 +104,22 @@ test("Management MCP stdio and HTTP against local Cloud", async (t) => {
   });
   assert.equal(hook.status, 200);
   assert.equal((await call("runs")).runs[0].status, "ok");
+  async function remote(name: string, bearer: string, path = "/mcp/manage") {
+    const response = await fetch(cloud.url + path, {
+      method: "POST",
+      headers: { authorization: "Bearer " + bearer },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name } }),
+    });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.ok(!text.includes("private-marker") && !text.includes(bearer));
+    return JSON.parse(text).result;
+  }
+  assert.equal((await remote("workflows", token)).structuredContent.workflows[0].id, "pilot");
+  assert.equal((await remote("runs", token)).structuredContent.runs[0].workflowId, "pilot");
+  assert.deepEqual((await remote("runs", other)).structuredContent.runs, []);
+  assert.equal((await remote("workflows", token, "/mcp")).isError, true);
+  assert.equal((await remote("delete", token)).isError, true);
   const change = { id: "pilot", approved: true };
   const failed = await call("config", { ...change, input: { n: "private-marker" } });
   assert.equal(failed.code, "CLOUD_400");
@@ -227,4 +243,65 @@ test("day seven counts owners and the last due minute, not attempts or manual su
     failedRepeatWorkflows: 1,
     day7: { qualifiedActiveOwners: 2, target: 100, basis: result.day7.basis },
   });
+});
+
+test("remote MCP forecasts public recipes without account access or execution", async (t) => {
+  const dir = temp();
+  const cloud = await startCloudServer({ port: 0, dataDir: dir });
+  t.after(async () => {
+    await cloud.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const post = (method: string, params = {}, headers: Record<string, string> = {}, path = "/mcp") =>
+    fetch(cloud.url + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+  const call = async (name: string, args = {}) =>
+    (await (await post("tools/call", { name, arguments: args })).json()).result;
+  assert.equal((await post("tools/list", {}, {}, "/mcp/manage")).status, 401);
+  assert.equal((await post("tools/list", {}, { origin: "https://other.invalid" })).status, 403);
+  assert.equal((await post("tools/list", { data: "x".repeat(17000) })).status, 413);
+  assert.equal((await (await post("initialize")).json()).result.serverInfo.name, "slingrun");
+  const listed = await (await post("tools/list")).json();
+  assert.deepEqual(
+    listed.result.tools.map((t: { name: string }) => t.name),
+    ["list_recipes", "inspect_recipe", "preview_schedule"],
+  );
+  const recipes = (await call("list_recipes")).structuredContent.recipes;
+  assert.equal(recipes.length, 5);
+  for (const { slug } of recipes) {
+    const detail = (await call("inspect_recipe", { slug })).structuredContent;
+    assert.ok(detail.exampleInputs);
+    assert.ok(!("source" in detail));
+    assert.ok(detail.forecast.runsIn30Days > 0);
+  }
+  const preview = (await call("preview_schedule", { cron: "*/5 * * * *" })).structuredContent;
+  assert.equal(preview.runsIn30Days, 8640);
+  assert.equal(preview.nextRuns.length, 5);
+  for (const name of ["workflows", "runs", "deploy", "delete", "share", "validate", "dry-run"]) {
+    const reply = await call(name, { source: "private-marker" });
+    assert.equal(reply.isError, true);
+    assert.ok(!JSON.stringify(reply).includes("private-marker"));
+  }
+  assert.equal((await call("preview_schedule", { cron: "70 * * * *" })).isError, true);
+  assert.equal((await call("inspect_recipe", { slug: "constructor" })).isError, true);
+});
+
+test("OpenAI directory package declares only public read-only tools and complete review assets", () => {
+  const dir = "integrations/openai";
+  const plugin = json(join(dir, "plugin.json"));
+  const meta = plugin.extensions["com.openai"];
+  const servers = json(join(dir, "mcp.json")).mcpServers;
+  assert.deepEqual(Object.keys(servers), ["slingrun"]);
+  assert.equal(servers.slingrun.url, "https://slingrun.com/mcp");
+  assert.equal(servers.slingrun.extensions["com.openai"].auth.type, "none");
+  assert.equal(meta.review.test_cases.positive.length, 5);
+  assert.equal(meta.review.test_cases.negative.length, 3);
+  for (const path of [meta.interface.logo, meta.interface.composerIcon, "skills/slingrun/SKILL.md", "README.md"]) {
+    assert.ok(readFileSync(join(dir, path)).length);
+  }
+  assert.equal(meta.review.demo_recording_url, "https://slingrun.com/directory-demo.mp4");
+  assert.equal(readFileSync("site/directory-demo.mp4").toString("ascii", 4, 8), "ftyp");
 });
