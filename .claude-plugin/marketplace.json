@@ -1,0 +1,6 @@
+{
+  "name": "slingrun-local",
+  "description": "Slingrun workflow scheduling and sharing",
+  "owner": { "name": "Slingrun" },
+  "plugins": [{ "name": "slingrun", "source": "./plugins/slingrun" }]
+}

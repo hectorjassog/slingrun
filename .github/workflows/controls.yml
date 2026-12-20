@@ -3,6 +3,19 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  plugin-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install test hosts outside the project
+        run: npm install --prefix "$RUNNER_TEMP/hosts" @openai/codex@0.177.4 @anthropic-ai/claude-code@2.1.283
+      - run: PATH="$RUNNER_TEMP/hosts/node_modules/.bin:$PATH" bash scripts/test-plugins.sh
   controls:
     runs-on: ubuntu-latest
     timeout-minutes: 10

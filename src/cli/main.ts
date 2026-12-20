@@ -102,7 +102,7 @@ const COMMAND_OPTIONS: Record<string, string> = {
   clone: "dir deploy force url token", init: "template", test: "input stdin dry-run",
   dev: "port", serve: "port", cloud: "port host data-dir public-url",
   login: "tenant url token", deploy: "url token", share: "title sample url token", pause: "url token", resume: "url token", rm: "url token", runs: "workflow limit",
-  inspect: "", list: "", recipes: "", demo: "", secrets: "", mcp: "", help: "",
+  inspect: "", list: "", recipes: "", demo: "", secrets: "", mcp: "", "mcp-manage": "port", help: "",
 };
 
 function suggestion(input: string, options: string[]): string {
@@ -203,6 +203,7 @@ Usage:
   slingrun list [dir] [--json]                         Discover workflows in ./workflows (or ./examples)
   slingrun dev [dir] [--port 4100]                     Start Studio + Webhooks + Cron + MCP with hot-reload
   slingrun serve [dir] [--port 4100] [--json]          Start local production server (no file watcher)
+  slingrun mcp-manage [--port <port>]                  Manage Cloud over stdio or authenticated loopback HTTP
   slingrun mcp [dir]                                   Run stdio MCP server (for Claude Code / Cursor)
   slingrun mcp config [dir] [--json]                   Print paste-ready MCP client config snippets
   slingrun runs [--workflow <id>] [--json]             View recent runs from local SQLite store
@@ -898,6 +899,12 @@ export default defineWorkflow({
     return;
   }
 
+  if (command === "mcp-manage") {
+    const { startManagement } = await import("../server/manage.ts");
+    await startManagement(loadCloudConfig(), flags.port === undefined ? undefined : Number(flags.port));
+    return;
+  }
+
   if (command === "mcp") {
     if (positionals[0] === "config") {
       const dir = resolveDefaultWorkflowDir(positionals[1]);
@@ -1093,7 +1100,7 @@ export default defineWorkflow({
         console.log(`  MCP:         ${mcpUrl}`);
         if (item.cron) console.log(`  Cron:        ${String(item.cron)} (active)`);
         console.log(`  Test now:    curl -X POST ${webhookUrl} -H "Authorization: Bearer $SLINGRUN_TOKEN" -H "content-type: application/json" -d '{}'`);
-        console.log(`  Claude Code: claude mcp add --transport http slingrun ${mcpUrl} --header "Authorization: Bearer ${token}"`);
+        console.log(`  Claude Code: claude mcp add --transport http slingrun ${mcpUrl} --header "Authorization: Bearer $SLINGRUN_TOKEN"`);
       }
     }
     return;

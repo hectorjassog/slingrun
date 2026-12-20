@@ -1,0 +1,6 @@
+{
+  "name": "slingrun",
+  "author": { "name": "Slingrun" },
+  "version": "1.0.0",
+  "description": "Schedule TypeScript scripts and share configurable copies with clients using Slingrun."
+}
