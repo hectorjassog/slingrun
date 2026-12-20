@@ -41,7 +41,7 @@
     "demo": "node ./bin/slingrun.mjs demo",
     "dev": "node ./bin/slingrun.mjs dev examples",
     "cloud": "node ./bin/slingrun.mjs cloud",
-    "test": "node --no-warnings --experimental-strip-types --test tests/slingrun.test.ts tests/controls.test.ts"
+    "test": "node --no-warnings --experimental-strip-types --test tests/slingrun.test.ts tests/controls.test.ts tests/distribution.test.ts"
   },
   "engines": {
     "node": ">=22.15.0"

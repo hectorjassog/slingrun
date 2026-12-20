@@ -285,6 +285,15 @@ export async function startCloudServer(options: CloudServerOptions = {}): Promis
     // Column already exists
   }
 
+  // Preserve setup time across config edits and redeploys. Older rows have unknown setup.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('deployments') WHERE name='created_at'").get()) {
+    db.exec("ALTER TABLE deployments ADD COLUMN created_at TEXT");
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS deployment_setup AFTER INSERT ON deployments
+    BEGIN
+      UPDATE deployments SET created_at = NEW.updated_at WHERE tenant = NEW.tenant AND workflow_id = NEW.workflow_id;
+    END`);
+
   const seedSelector = db.prepare(`
     INSERT OR IGNORE INTO verified_selectors_v2 (host, path, selector, engine, hits, avg_latency_ms, last_verified_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1511,11 +1520,10 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           runtimeStore.setSecret(`${tenant}:${wfId}`, isDiscord ? "DISCORD_WEBHOOK_URL" : "SLACK_WEBHOOK_URL", alertWebhook);
         }
 
-        if (scopedIdemKey) {
-          db.prepare(
-            "INSERT OR REPLACE INTO share_activations (idempotency_key, tenant, share_id, workflow_id, created_at) VALUES (?, ?, ?, ?, ?)",
-          ).run(scopedIdemKey, tenant, shareId, wfId, new Date().toISOString());
-        }
+        // Keyless API clients still create attributable copies. Only caller keys can replay.
+        db.prepare(
+          "INSERT OR REPLACE INTO share_activations (idempotency_key, tenant, share_id, workflow_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        ).run(scopedIdemKey || randomBytes(16).toString("hex"), tenant, shareId, wfId, new Date().toISOString());
 
         cron.updateWorkflows(listAllScheduledWorkflows());
 

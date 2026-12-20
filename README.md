@@ -7,7 +7,7 @@
 > **Fractional servers for deterministic workflows, micro-backends, and MCP tools.**  
 > Write one TypeScript file. Get a **Webhook**, **Cron job**, **KV State**, **Browser scraper**, **Email alert**, and **MCP tool** in under 30 seconds—with zero LLM tokens burned in production.
 
-[slingrun.com](https://slingrun.com) · [Deploy Guide](./DEPLOY.md)
+[slingrun.com](https://slingrun.com) · [Deploy Guide](./DEPLOY.md) · [Use with Codex](#use-with-codex) · [Use with Claude Code](#use-with-claude-code)
 
 ---
 
@@ -86,6 +86,56 @@ npm run slingrun -- deploy examples/calc-metrics.ts
 ```
 
 ---
+
+## Use with Codex
+
+From a trusted local checkout, run `npm ci && npm run build`. Register the checkout and install the skill in your user profile.
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add slingrun@slingrun-local
+codex plugin list
+```
+
+Start a fresh session and try “Keep this script running after I close my laptop.” To uninstall, run `codex plugin remove slingrun@slingrun-local`, then `codex plugin marketplace remove slingrun-local`.
+
+## Use with Claude Code
+
+From the same built checkout, install for your user account.
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install slingrun@slingrun-local
+claude plugin details slingrun@slingrun-local
+```
+
+Restart and try “Turn this script into a shareable link for a client.” To uninstall, run `claude plugin uninstall slingrun@slingrun-local`, then `claude plugin marketplace remove slingrun-local`.
+
+Both plugins use [the repository skill](./SKILL.md). For a project-only fallback, copy that file into `.agents/skills/slingrun` or `.claude/skills/slingrun` in the target project if absent. Remove that copy to undo. Give the assistant the built checkout path or [connect Management MCP](#management-mcp). Neither plugin grants account access. To update, uninstall and reinstall from the updated checkout.
+
+Checked 2026-12-20 against the [Codex plugin guide](https://developers.openai.com/plugins/build/plugins), [Claude Code manifest reference](https://code.claude.com/docs/en/plugins-reference) and [marketplace guide](https://code.claude.com/docs/en/plugins/create-marketplace). Run `bash scripts/test-plugins.sh` with Codex 0.177.4 and Claude Code 2.1.283 to repeat the clean-profile checks. The catalogs are local. After editing the root skill, run `cp SKILL.md plugins/slingrun/skills/slingrun/SKILL.md` to refresh both packages.
+
+## Management MCP
+
+Use a trusted client. After [Cloud login](#slingrun-cloud-self-host-or-managed), set its stdio command to `node` with arguments `["/absolute/path/to/slingrun/bin/slingrun.mjs", "mcp-manage"]`. Alternatively provide both `SLINGRUN_CLOUD_URL` and `SLINGRUN_TOKEN` privately in the server environment. No login is needed for local inspection. Use reviewed code only. Validation loads the module, and dry runs can make live public reads.
+
+For optional HTTP, set a separate random `SLINGRUN_MANAGE_TOKEN` of at least 32 characters in the server environment, then run `node bin/slingrun.mjs mcp-manage --port 4210`. Connect a native client to `http://127.0.0.1:4210/mcp` with that bearer token. Keep this single-account endpoint on loopback. Anyone with access can act as the configured owner. Remove the client entry and stop the process to disconnect.
+
+Start with `capabilities`, `validate` and `dry-run`. Review the account and changes before authorizing writes. The `approved` flag records the caller's confirmation. It cannot verify human consent. Use `workflows` and `runs` to verify actual execution. Private values, logs and results belong outside the conversation. The separate `slingrun mcp` command still exposes individual workflow tools.
+
+## Day-7 measurement
+
+Run against the directory containing both databases in the scheduler's timezone. Supply actual employee, automated and fixture tenant IDs through the exclusion list, including opaque account IDs.
+
+```sh
+SLINGRUN_EXCLUDE_TENANTS=internal-one,internal-two node --experimental-strip-types scripts/metrics.ts /path/to/data
+```
+
+The script opens both databases read-only. It also filters names starting with test, fixture, employee, ci, e2e or automated followed by a separator, digit or end. A tenant represents one owner. Creators succeed on an original deployment. Referrals require different owners and a successful non-preview run of the activated copy. Visits are unknown. Setup latency uses the first successful original workflow's creation through run completion where recorded.
+
+Day 7 is a **prospective estimate**. After seven elapsed days from the first scheduled success, the latest due repeat must have succeeded in its scheduled minute and the workflow must still be active. The scheduler has no backfill. The last recorded attempt in that minute wins. Pending owners exclude already qualified owners. Active recurring owners include those without a success. Schedules without a repeat are separate.
+
+Current deployments cannot reconstruct deleted copies, old schedule edits or historical pauses. Earlier keyless installs and setup timestamps may be missing. Keep dated aggregate reports to observe churn. The target is 100 unique qualified owners, independent of signups.
 
 ## Run Tests
 

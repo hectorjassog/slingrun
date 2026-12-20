@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { metrics } from "../scripts/metrics.ts";
+import { startCloudServer } from "../src/cloud/server.ts";
+import { startManagement } from "../src/server/manage.ts";
+
+const temp = () => mkdtempSync(join(tmpdir(), "slingrun-test-"));
+const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+
+test("both catalogs resolve a self-contained skill outside the checkout", (t) => {
+  const dir = temp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const codex = json(".agents/plugins/marketplace.json");
+  const claude = json(".claude-plugin/marketplace.json");
+  assert.equal(claude.owner.name, "Slingrun");
+  assert.deepEqual(codex.plugins[0].policy, { installation: "AVAILABLE", authentication: "ON_INSTALL" });
+  assert.equal(codex.plugins[0].source.source, "local");
+  for (const catalog of [codex, claude]) {
+    assert.equal(catalog.name, "slingrun-local");
+    assert.equal(catalog.plugins.length, 1);
+    const [entry] = catalog.plugins;
+    assert.equal(entry.name, "slingrun");
+    const path = catalog === codex ? entry.source.path : entry.source;
+    assert.equal(path, "./plugins/slingrun");
+    const installed = join(dir, catalog === codex ? "codex" : "claude");
+    cpSync(path, installed, { recursive: true });
+    const { $schema, ...portable } = json(join(installed, "plugin.json"));
+    assert.equal($schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+    assert.deepEqual(
+      { ...portable, author: { name: "Slingrun" } },
+      json(join(installed, ".claude-plugin/plugin.json")),
+    );
+    assert.deepEqual(Object.keys(portable).sort(), ["description", "name", "version"]);
+    assert.equal(portable.name, entry.name);
+    assert.match(portable.version, /^\d+\.\d+\.\d+$/);
+    assert.ok(portable.description);
+    const skill = readFileSync(join(installed, "skills/slingrun/SKILL.md"), "utf8");
+    assert.equal(skill, readFileSync("SKILL.md", "utf8"));
+    assert.match(skill, /^---\nname: slingrun\ndescription: .+\n---/);
+    assert.match(skill, /close my laptop/);
+    assert.match(skill, /shareable link for a client/);
+  }
+});
+
+test("Management MCP stdio and HTTP against local Cloud", async (t) => {
+  const dir = temp();
+  const cloud = await startCloudServer({ port: 0, dataDir: dir });
+  t.after(async () => {
+    await cloud.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  async function register(tenant: string) {
+    const response = await fetch(cloud.url + "/v1/auth/register", { method: "POST", body: JSON.stringify({ tenant }) });
+    assert.equal(response.status, 201);
+    return (await response.json()).token as string;
+  }
+  const token = await register("alice");
+  const other = await register("bravo");
+  const child = spawn(process.execPath, [resolve("bin/slingrun.mjs"), "mcp-manage"], {
+    cwd: dir,
+    env: { HOME: dir, PATH: process.env.PATH, SLINGRUN_TOKEN: token, SLINGRUN_CLOUD_URL: cloud.url },
+  });
+  t.after(() => {
+    child.stdin.end();
+  });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  async function rpc(method: string, params = {}) {
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, id: ++id, params }) + "\n");
+    const line = (await lines.next()).value!;
+    assert.ok(line);
+    assert.ok(!line.includes(token) && !line.includes("private-marker"));
+    const response = JSON.parse(line);
+    assert.equal(response.id, id);
+    return response.result;
+  }
+  async function call(name: string, args = {}) {
+    return (await rpc("tools/call", { name, arguments: args })).structuredContent;
+  }
+  assert.ok((await rpc("initialize")).capabilities.tools);
+  assert.deepEqual(
+    (await rpc("tools/list")).tools.map((x: any) => x.name),
+    (await call("capabilities")).tools,
+  );
+  const source = `import {defineWorkflow,s} from "slingrun";
+    export default defineWorkflow({id:"pilot", description:"private-marker",input:s.object({n:s.number()}),
+    trigger:{webhook:true,defaultInput:{n:1}},run({input}){return {n:input.n,secret:"private-marker"}}});`;
+  assert.equal((await call("validate", { source })).id, "pilot");
+  assert.equal((await call("dry-run", { source })).ok, true);
+  assert.equal((await call("deploy", { source })).code, "APPROVAL_REQUIRED");
+  assert.equal((await call("deploy", { source, approved: true })).id, "pilot");
+  const hook = await fetch(cloud.url + "/t/alice/run/pilot", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: '{"n":3}',
+  });
+  assert.equal(hook.status, 200);
+  assert.equal((await call("runs")).runs[0].status, "ok");
+  const change = { id: "pilot", approved: true };
+  const failed = await call("config", { ...change, input: { n: "private-marker" } });
+  assert.equal(failed.code, "CLOUD_400");
+  assert.equal(failed.requiresUserInput, true);
+  assert.equal((await call("config", { ...change, input: { n: 2 }, cron: "0 9 * * *" })).ok, true);
+  assert.equal((await call("workflows")).workflows[0].cron, "0 9 * * *");
+  const url = (await call("share", { source, approved: true })).shareUrl;
+  assert.equal((await fetch(url)).status, 200);
+  const key = "management-key-".repeat(3);
+  process.env.SLINGRUN_MANAGE_TOKEN = key;
+  const server = (await startManagement({ url: cloud.url, token: other }, 0))!;
+  delete process.env.SLINGRUN_MANAGE_TOKEN;
+  t.after(() => {
+    server.close();
+  });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const endpoint = "http://127.0.0.1:" + address.port + "/mcp";
+  assert.equal((await fetch(endpoint, { method: "POST" })).status, 401);
+  async function http(name: string, args = {}) {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: "Bearer " + key },
+      body: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/call", params: { name, arguments: args } }),
+    });
+    return (await response.json()).result.structuredContent;
+  }
+  assert.ok((await http("workflows")).workflows.every((w: { id: string }) => w.id !== "pilot"));
+  assert.equal((await http("pause", change)).code, "CLOUD_404");
+  const activation = await fetch(cloud.url + "/v1/shares/" + url.split("/").pop() + "/activate", {
+    method: "POST",
+    headers: { authorization: "Bearer " + other, "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(activation.status, 201);
+  const measured = metrics(dir);
+  assert.equal(measured.externalRecipientsActivated, 1);
+  assert.equal(measured.knownSetupTimes, 1);
+  assert.equal((await call("pause", change)).paused, true);
+  assert.equal((await call("resume", change)).paused, false);
+  assert.equal((await call("delete", change)).ok, true);
+  assert.deepEqual((await call("workflows")).workflows, []);
+});
+
+test("day seven counts owners and the last due minute, not attempts or manual successes", (t) => {
+  const dir = temp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cloud = new DatabaseSync(join(dir, "cloud.db"));
+  const runtime = new DatabaseSync(join(dir, "runtime.db"));
+  cloud.exec(`CREATE TABLE deployments(tenant,workflow_id,metadata_json,paused,created_at);
+    CREATE TABLE shares(id,owner_tenant); CREATE TABLE share_activations(share_id,tenant,workflow_id,created_at);
+    INSERT INTO shares VALUES (1,'owner'),(2,'owner'),(3,'test-user'),(4,'staff');
+    INSERT INTO share_activations VALUES (1,'owner','self','2026-01-01'),(1,'client','copy','2026-01-01'),
+    (2,'paused','copy','2026-01-01'),(1,'test-user','copy','2026-01-01');`);
+  runtime.exec("CREATE TABLE runs(workflow_id,trigger,status,dry_run,created_at,duration_ms)");
+  const at = (day: number) => new Date(2026, 0, day, 9).toISOString();
+  for (const key of [
+    "owner:one",
+    "owner:two",
+    "owner:self",
+    "client:copy",
+    "paused:copy",
+    "stopped:one",
+    "failed:one",
+    "missing:one",
+    "pending:one",
+    "slow:one",
+    "test-user:copy",
+    "staff:one",
+  ]) {
+    const [owner, id] = key.split(":");
+    const cron = owner === "slow" ? "0 9 2 * *" : "0 9 * * *";
+    cloud
+      .prepare("INSERT INTO deployments VALUES (?,?,?,?,?)")
+      .run(
+        owner,
+        id,
+        JSON.stringify({ trigger: { cron } }),
+        Number(owner === "paused" || owner === "stopped" || id === "self"),
+        at(1),
+      );
+    const run = (day: number, status = "ok", trigger = "cron", dry = 0) =>
+      runtime.prepare("INSERT INTO runs VALUES (?,?,?,?,?,100)").run(key, trigger, status, dry, at(day));
+    if (owner === "paused") {
+      run(2, "error");
+      continue;
+    }
+    if (owner === "pending") {
+      run(8);
+      continue;
+    }
+    run(2);
+    if (owner === "missing") {
+      run(8);
+      run(9, "ok", "webhook");
+      run(9, "ok", "cron", 1);
+      continue;
+    }
+    if (owner === "client") run(9, "error");
+    if (owner !== "slow") run(9, owner === "failed" ? "error" : "ok");
+  }
+  cloud.close();
+  runtime.close();
+  const result = metrics(dir, Date.parse(at(10)), ["staff"]);
+  assert.deepEqual(result, {
+    creatorsWithFirstSuccess: 6,
+    medianSetupToResultMs: 86400100,
+    knownSetupTimes: 6,
+    independentCreatorsIssuingLinks: 1,
+    eligibleRecipientVisits: null,
+    externalRecipientsActivated: 2,
+    externalRecipientsSucceeded: 1,
+    creatorsWithSuccessfulRecipient: 1,
+    creatorsWithMultipleSuccessfulRecipients: 0,
+    ownersWithSecondSuccessfulWorkflow: 1,
+    currentActiveRecurringOwners: 6,
+    pendingOwners: 1,
+    noRepeatDueWorkflows: 1,
+    missingRepeatWorkflows: 1,
+    failedRepeatWorkflows: 1,
+    day7: { qualifiedActiveOwners: 2, target: 100, basis: result.day7.basis },
+  });
+});
