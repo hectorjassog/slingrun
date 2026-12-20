@@ -269,6 +269,17 @@ test("remote MCP forecasts public recipes without account access or execution", 
     listed.result.tools.map((t: { name: string }) => t.name),
     ["list_recipes", "inspect_recipe", "preview_schedule"],
   );
+  const url = "https://example.invalid/private";
+  for (const [name, args] of [
+    ["list_recipes", { url }],
+    ["inspect_recipe", { slug: url }],
+    ["inspect_recipe", { slug: "uptime-alert", url }],
+    ["preview_schedule", { cron: url }],
+  ] as const) {
+    const rejected = await call(name, args);
+    assert.equal(rejected.isError, true);
+    assert.ok(!JSON.stringify(rejected).includes(url));
+  }
   const recipes = (await call("list_recipes")).structuredContent.recipes;
   assert.equal(recipes.length, 5);
   for (const { slug } of recipes) {
