@@ -13,7 +13,7 @@ import { executeWorkflowFile, inspectWorkflowFile } from "../runtime/sandbox.ts"
 import type { WorkflowMetadata } from "../runtime/sandbox.ts";
 import { SlingrunStore } from "../runtime/store.ts";
 import { validateWorkflowId } from "../sdk/index.ts";
-import { CronScheduler, validateCron } from "../server/cron.ts";
+import { CronScheduler, nextCronRun, validateCron } from "../server/cron.ts";
 import { handleMcpMessage } from "../server/mcp.ts";
 import { getSeoPageHtml, renderLlmsFullTxt, renderLlmsTxt, renderRobotsTxt, renderSitemapXml } from "./pages.ts";
 import { PUBLIC_RECIPES, getPublicRecipe } from "./recipes.ts";
@@ -1097,10 +1097,102 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         }
         const workflows = listTenantWorkflows(tenant).map(({ filePath: _fp, ...pub }) => ({
           ...pub,
+          nextRunAt: !pub.paused && pub.trigger.cron ? nextCronRun(pub.trigger.cron) : null,
           webhookUrl: `${effectiveBase}/t/${tenant}/run/${pub.id}`,
           mcpUrl: `${effectiveBase}/t/${tenant}/mcp`,
         }));
         sendJson(res, 200, { ok: true, tenant, workflows });
+        return;
+      }
+
+      const configMatch = path.match(/^\/v1\/workflows\/([a-z0-9_-]+)\/config$/);
+      if (configMatch && req.method === "PATCH") {
+        const tenant = authenticate(req);
+        if (!tenant) {
+          sendJson(res, 401, { error: "Unauthorized" });
+          return;
+        }
+        const wfId = configMatch[1];
+        const existing = getTenantWorkflow(tenant, wfId);
+        if (!existing) {
+          sendJson(res, 404, { error: `Workflow "${wfId}" not found for tenant "${tenant}"` });
+          return;
+        }
+        const raw = await readBody(req, 32_768);
+        const body = JSON.parse(raw || "{}") as {
+          input?: Record<string, unknown>;
+          cron?: string | null;
+          alertWebhookUrl?: string | null;
+        };
+
+        let nextInput = existing.trigger.defaultInput;
+        if (body.input !== undefined) {
+          if (!body.input || typeof body.input !== "object" || Array.isArray(body.input)) {
+            sendJson(res, 400, { error: "input must be a JSON object" });
+            return;
+          }
+          const errMsg = validateInputAgainstSchema(
+            (existing.inputSchema ?? {}) as Record<string, unknown>,
+            body.input,
+          );
+          if (errMsg) {
+            sendJson(res, 400, { error: errMsg });
+            return;
+          }
+          nextInput = body.input;
+        }
+
+        let nextCron = existing.trigger.cron;
+        if (body.cron !== undefined) {
+          if (body.cron === null || body.cron === "") {
+            nextCron = undefined;
+          } else {
+            try {
+              validateCron(body.cron);
+              nextCron = body.cron.trim();
+            } catch (err) {
+              sendJson(res, 400, { error: err instanceof Error ? err.message : "Invalid cron schedule" });
+              return;
+            }
+          }
+        }
+
+        if (typeof body.alertWebhookUrl === "string" && body.alertWebhookUrl.trim().length > 0) {
+          const hook = body.alertWebhookUrl.trim();
+          try {
+            assertSafeHttpUrl(hook);
+          } catch (err) {
+            sendJson(res, 400, { error: `Invalid alert webhook URL: ${err instanceof Error ? err.message : String(err)}` });
+            return;
+          }
+          const isDiscord = hook.includes("discord.com/api/webhooks/");
+          runtimeStore.setSecret(`${tenant}:${wfId}`, isDiscord ? "DISCORD_WEBHOOK_URL" : "SLACK_WEBHOOK_URL", hook);
+        }
+
+        const { paused: _paused, ...metaWithoutPaused } = existing;
+        const updatedMeta: WorkflowMetadata = {
+          ...metaWithoutPaused,
+          trigger: {
+            ...existing.trigger,
+            cron: nextCron,
+            defaultInput: nextInput,
+          },
+        };
+        db.prepare("UPDATE deployments SET metadata_json = ?, updated_at = ? WHERE tenant = ? AND workflow_id = ?").run(
+          JSON.stringify(updatedMeta),
+          new Date().toISOString(),
+          tenant,
+          wfId,
+        );
+        cron.updateWorkflows(listAllScheduledWorkflows());
+        sendJson(res, 200, {
+          ok: true,
+          tenant,
+          workflowId: wfId,
+          cron: nextCron ?? null,
+          nextRunAt: !existing.paused && nextCron ? nextCronRun(nextCron) : null,
+          defaultInput: nextInput ?? {},
+        });
         return;
       }
 
@@ -1240,6 +1332,63 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           return;
         }
         sendJson(res, 200, { ok: true, shareId, revoked: true });
+        return;
+      }
+
+      const sharePreviewMatch = path.match(/^\/v1\/shares\/([a-z0-9_-]{6,32})\/preview$/i);
+      if (sharePreviewMatch && req.method === "POST") {
+        if (!isSameOriginForCookie(req) || !String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          sendJson(res, 403, { error: "Same-origin application/json request required." });
+          return;
+        }
+        if (!checkRateLimit(req, "share-preview", 10, 60_000)) {
+          sendJson(res, 429, { error: "Preview rate limit reached. Try again in a minute." });
+          return;
+        }
+        const shareId = sharePreviewMatch[1];
+        const share = getShareById(shareId);
+        if (!share || share.revoked) {
+          sendJson(res, 404, { error: "Shared automation not found or no longer available." });
+          return;
+        }
+        const raw = await readBody(req, 16_384);
+        const body = JSON.parse(raw || "{}") as { input?: Record<string, unknown> };
+        const previewInput = body.input && typeof body.input === "object" && !Array.isArray(body.input)
+          ? body.input
+          : ((share.metadata.trigger.defaultInput ?? {}) as Record<string, unknown>);
+        const inputErr = validateInputAgainstSchema(
+          (share.metadata.inputSchema ?? {}) as Record<string, unknown>,
+          previewInput,
+        );
+        if (inputErr) {
+          sendJson(res, 400, { error: inputErr });
+          return;
+        }
+        const previewDir = join(tenantsDir, "_preview");
+        mkdirSync(previewDir, { recursive: true });
+        const previewPath = join(previewDir, `${shareId}_${randomBytes(6).toString("hex")}.ts`);
+        writeFileSync(previewPath, share.source, "utf-8");
+        try {
+          const record = await executeWorkflowFile({
+            filePath: previewPath,
+            pool,
+            workflowId: `preview:${share.workflowId}`,
+            input: previewInput,
+            dryRun: true,
+            trigger: "webhook",
+            timeoutMs: 6_000,
+          });
+          sendJson(res, record.status === "ok" ? 200 : 422, {
+            ok: record.status === "ok",
+            dryRun: true,
+            durationMs: record.durationMs,
+            llmTokensUsed: 0,
+            output: record.output,
+            error: record.error,
+          });
+        } finally {
+          rmSync(previewPath, { force: true });
+        }
         return;
       }
 
@@ -1480,6 +1629,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           webhookUrl: `${effectiveBase}/t/${tenant}/run/${meta.id}`,
           mcpUrl: `${effectiveBase}/t/${tenant}/mcp`,
           cron: meta.trigger.cron ?? null,
+          nextRunAt: meta.trigger.cron ? nextCronRun(meta.trigger.cron) : null,
         });
         return;
       }
@@ -1610,6 +1760,20 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
       sendJson(res, 404, { error: `Route not found: ${req.method} ${path}` });
     } catch (err) {
       if (err instanceof BodyLimitError) {
+        if (!req.complete) {
+          req.resume();
+          await new Promise<void>((done) => {
+            const t = setTimeout(done, 100);
+            req.once("end", () => {
+              clearTimeout(t);
+              done();
+            });
+            req.once("error", () => {
+              clearTimeout(t);
+              done();
+            });
+          });
+        }
         res.setHeader("connection", "close");
         sendJson(res, 413, { error: err.message, limitBytes: err.limit });
       } else if (err instanceof BusyError) {

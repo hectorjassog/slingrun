@@ -233,6 +233,18 @@ export default defineWorkflow({
     assert.match(html, /name="threshold"/);
     assert.match(html, /name="includeZero"/);
 
+    // 2b. Live dry-run preview on /v1/shares/:id/preview reflects changed parameter with zero side effects
+    const previewRes = await fetch(cloud.url + "/v1/shares/" + shareId + "/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: cloud.url },
+      body: JSON.stringify({ input: { storeName: "Preview Store", threshold: 15, includeZero: true } }),
+    });
+    assert.equal(previewRes.status, 200);
+    const previewJson = (await previewRes.json()) as { ok: boolean; dryRun: boolean; output: { lowCount: number } };
+    assert.equal(previewJson.ok, true);
+    assert.equal(previewJson.dryRun, true);
+    assert.equal(previewJson.output.lowCount, 3);
+
     // Oversized sampleOutput (>32 KiB) is omitted instead of producing invalid truncated JSON
     const hugeShare = await fetch(cloud.url + "/v1/shares", {
       method: "POST",
@@ -367,6 +379,18 @@ export default defineWorkflow({
     };
     assert.equal(wfA.workflows[0].paused, true);
     assert.equal(wfB.workflows[0].paused, false);
+
+    // 8b. Recipient B edits settings & schedule via PATCH /v1/workflows/:id/config
+    const patchB = await fetch(cloud.url + `/v1/workflows/${copyB.workflowId}/config`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: cookieB, origin: cloud.url },
+      body: JSON.stringify({ input: { storeName: "Bob Shop v2", threshold: 5, includeZero: false }, cron: "0 10 * * 1-5" }),
+    });
+    assert.equal(patchB.status, 200);
+    const patchBJson = (await patchB.json()) as { ok: boolean; cron: string; nextRunAt: string | null };
+    assert.equal(patchBJson.ok, true);
+    assert.equal(patchBJson.cron, "0 10 * * 1-5");
+    assert.ok(patchBJson.nextRunAt);
 
     // 9. Creator revokes share link -> GET /s/:shareId returns 404, existing copies still work
     const rev = await fetch(cloud.url + "/v1/shares/" + shareId, {

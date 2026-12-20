@@ -99,6 +99,23 @@ export function matchesCron(expression: string, date: Date): boolean {
   );
 }
 
+/**
+ * Returns the ISO timestamp of the next matching minute for a 5-field cron expression
+ * (searching up to 31 days ahead), or null if no match falls in that window.
+ */
+export function nextCronRun(expression: string, fromDate = new Date()): string | null {
+  validateCron(expression);
+  const startMinute = Math.floor(fromDate.getTime() / 60_000) + 1;
+  const maxMinutes = 31 * 24 * 60;
+  for (let offset = 0; offset < maxMinutes; offset++) {
+    const candidate = new Date((startMinute + offset) * 60_000);
+    if (matchesCron(expression, candidate)) {
+      return candidate.toISOString();
+    }
+  }
+  return null;
+}
+
 export class CronScheduler {
   private timer: NodeJS.Timeout | null = null;
   private lastTickMinute = -1;

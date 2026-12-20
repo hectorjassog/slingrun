@@ -253,6 +253,14 @@ export function renderSharePageHtml(share: ShareRecord): string {
           </div>`
               : `<input id="f-slack" name="__webhook" type="hidden" value="" />`
           }
+          <div class="row" style="margin-top:14px;">
+            <button class="btn secondary" id="preview-btn" type="button">Preview with my settings</button>
+            <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted);">dry-run · zero side effects</span>
+          </div>
+          <div id="preview-wrap" style="display:none;margin-top:12px;">
+            <div class="kicker" id="preview-meta" style="margin-bottom:6px;">LIVE DRY-RUN PREVIEW</div>
+            <pre id="preview-out"></pre>
+          </div>
         </form>
       </div>
 
@@ -399,6 +407,39 @@ export function renderSharePageHtml(share: ShareRecord): string {
         const data = await res.json();
         if (!res.ok) return showStatus(authStatus, "err", data.error || "Invalid code.");
         await checkAuth();
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("preview-btn").addEventListener("click", async () => {
+      if (!form.reportValidity()) return;
+      const btn = document.getElementById("preview-btn");
+      const wrap = document.getElementById("preview-wrap");
+      const meta = document.getElementById("preview-meta");
+      const out = document.getElementById("preview-out");
+      btn.disabled = true;
+      wrap.style.display = "block";
+      meta.textContent = "RUNNING SAFE DRY-RUN PREVIEW...";
+      out.textContent = "Executing with your settings (no alerts or state changes)...";
+      try {
+        const draft = collectDraft();
+        const res = await fetch("/v1/shares/" + encodeURIComponent(SHARE_ID) + "/preview", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ input: draft.input }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          meta.textContent = "PREVIEW ERROR";
+          out.textContent = data.error || "Preview failed.";
+          return;
+        }
+        meta.textContent = "LIVE PREVIEW · " + data.durationMs + "ms · 0 AI TOKENS · DRY-RUN";
+        out.textContent = JSON.stringify(data.output, null, 2);
+      } catch (err) {
+        meta.textContent = "PREVIEW ERROR";
+        out.textContent = String(err);
       } finally {
         btn.disabled = false;
       }
@@ -576,13 +617,82 @@ export function renderDashboardHtml(): string {
           head.appendChild(el("strong", { style: "font-family:var(--display);font-size:17px;" }, wf.id));
           head.appendChild(el("span", { className: wf.paused ? "pill warn" : "pill ok" }, wf.paused ? "PAUSED" : (wf.trigger?.cron ? "ACTIVE · " + wf.trigger.cron : "ACTIVE")));
           card.appendChild(head);
-          card.appendChild(el("p", { style: "margin:0 0 14px;font-size:13.5px;color:var(--dim);" }, wf.description || ""));
+          card.appendChild(el("p", { style: "margin:0 0 8px;font-size:13.5px;color:var(--dim);" }, wf.description || ""));
+          if (wf.nextRunAt && !wf.paused) {
+            card.appendChild(el("div", { style: "font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-bottom:12px;" }, "Next run: " + new Date(wf.nextRunAt).toLocaleString()));
+          }
 
           const actions = el("div", { className: "row" });
           const runBtn = el("button", { className: "btn sm", type: "button" }, "Run now");
+          const editBtn = el("button", { className: "btn secondary sm", type: "button" }, "Edit settings");
           const toggleBtn = el("button", { className: "btn secondary sm", type: "button" }, wf.paused ? "Resume schedule" : "Pause schedule");
           const delBtn = el("button", { className: "btn danger sm", type: "button" }, "Delete");
           const outBox = el("pre", { style: "display:none;margin-top:12px;" });
+
+          const editPanel = el("div", { style: "display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);" });
+          const editForm = el("form");
+          const props = (wf.inputSchema && wf.inputSchema.properties) || {};
+          const curDefaults = (wf.trigger && wf.trigger.defaultInput) || {};
+          for (const [k, prop] of Object.entries(props)) {
+            const fieldWrap = el("div", { className: "field" });
+            const curVal = curDefaults[k] !== undefined ? curDefaults[k] : prop.default;
+            if (prop.type === "boolean") {
+              const lbl = el("label", { className: "check-row" });
+              const cb = el("input", { type: "checkbox", name: k, checked: Boolean(curVal) });
+              cb.dataset.type = "boolean";
+              lbl.appendChild(cb);
+              lbl.appendChild(el("span", {}, k));
+              fieldWrap.appendChild(lbl);
+            } else {
+              fieldWrap.appendChild(el("label", {}, k));
+              const inp = el("input", {
+                type: prop.type === "number" || prop.type === "integer" ? "number" : "text",
+                name: k,
+                value: curVal !== undefined && curVal !== null ? String(curVal) : "",
+              });
+              if (prop.type === "number") inp.step = "any";
+              inp.dataset.type = prop.type === "number" || prop.type === "integer" ? "number" : "string";
+              fieldWrap.appendChild(inp);
+            }
+            editForm.appendChild(fieldWrap);
+          }
+          const schedWrap = el("div", { className: "field" });
+          schedWrap.appendChild(el("label", {}, "Schedule (5-field cron, or leave blank for manual)"));
+          const schedInp = el("input", { type: "text", name: "__cron", value: (wf.trigger && wf.trigger.cron) || "", placeholder: "0 9 * * 1-5" });
+          schedWrap.appendChild(schedInp);
+          editForm.appendChild(schedWrap);
+
+          const saveBtn = el("button", { className: "btn sm", type: "submit" }, "Save changes");
+          editForm.appendChild(saveBtn);
+          editForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            saveBtn.disabled = true;
+            const nextInput = {};
+            for (const f of editForm.elements) {
+              if (!f.name || f.name.startsWith("__")) continue;
+              if (f.dataset.type === "boolean") nextInput[f.name] = Boolean(f.checked);
+              else if (f.dataset.type === "number") nextInput[f.name] = f.value === "" ? undefined : Number(f.value);
+              else nextInput[f.name] = f.value;
+            }
+            const r = await fetch("/v1/workflows/" + encodeURIComponent(wf.id) + "/config", {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ input: nextInput, cron: schedInp.value.trim() || null }),
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) {
+              outBox.style.display = "block";
+              outBox.textContent = "Error saving: " + (j.error || r.status);
+              saveBtn.disabled = false;
+              return;
+            }
+            loadDashboard();
+          });
+          editPanel.appendChild(editForm);
+
+          editBtn.addEventListener("click", () => {
+            editPanel.style.display = editPanel.style.display === "none" ? "block" : "none";
+          });
 
           runBtn.addEventListener("click", async () => {
             runBtn.disabled = true;
@@ -628,9 +738,11 @@ export function renderDashboardHtml(): string {
           });
 
           actions.appendChild(runBtn);
+          actions.appendChild(editBtn);
           actions.appendChild(toggleBtn);
           actions.appendChild(delBtn);
           card.appendChild(actions);
+          card.appendChild(editPanel);
           card.appendChild(outBox);
           wfList.appendChild(card);
         }
