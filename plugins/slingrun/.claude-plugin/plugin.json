@@ -1,6 +1,17 @@
 {
   "name": "slingrun",
-  "author": { "name": "Slingrun" },
+  "author": {
+    "name": "Slingrun"
+  },
   "version": "1.0.0",
-  "description": "Schedule TypeScript scripts and share configurable copies with clients using Slingrun."
+  "description": "Schedule a TypeScript script as a cloud cron job, run it from a webhook, or share a link clients can configure. Preview a run before deploying with Slingrun.",
+  "keywords": [
+    "typescript",
+    "cron",
+    "scheduled jobs",
+    "webhooks",
+    "workflow automation",
+    "website monitoring",
+    "client handoff"
+  ]
 }

@@ -32,10 +32,12 @@ test("both catalogs resolve a self-contained skill outside the checkout", (t) =>
     cpSync(path, installed, { recursive: true });
     const { $schema, ...portable } = json(join(installed, "plugin.json"));
     assert.equal($schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
-    assert.deepEqual(
-      { ...portable, author: { name: "Slingrun" } },
-      json(join(installed, ".claude-plugin/plugin.json")),
-    );
+    const { keywords, ...manifest } = json(join(installed, ".claude-plugin/plugin.json"));
+    assert.deepEqual({ ...portable, author: { name: "Slingrun" } }, manifest);
+    assert.ok(keywords.includes("cron") && keywords.includes("webhooks"));
+    const icon = readFileSync(join(installed, ".claude-plugin/icon.png"));
+    assert.equal(icon.readUInt32BE(16), icon.readUInt32BE(20));
+    assert.ok(icon.readUInt32BE(16) >= 512 && icon.readUInt32BE(16) <= 2048 && icon.length < 2_000_000);
     assert.deepEqual(Object.keys(portable).sort(), ["description", "name", "version"]);
     assert.equal(portable.name, entry.name);
     assert.match(portable.version, /^\d+\.\d+\.\d+$/);

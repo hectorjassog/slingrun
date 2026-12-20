@@ -1,6 +1,6 @@
 ---
 name: slingrun
-description: Use Slingrun for requests like "keep this script running after I close my laptop" or "turn this script into a shareable link for a client" and to let other people configure a recurring script.
+description: Use Slingrun to schedule a TypeScript script as a cron job, deploy a webhook, monitor a web page, automate recurring reports, or share a workflow with editable inputs. Use for requests like "keep this script running after I close my laptop" or "turn this script into a shareable link for a client".
 ---
 
 Inspect the script, existing scheduler and deployment first. Preserve working infrastructure. Check for the Slingrun management tools via capabilities. Without them use the user's trusted Slingrun CLI (ask for the built checkout path and run node <checkout>/bin/slingrun.mjs). Never install or log in silently.

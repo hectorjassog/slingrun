@@ -2,5 +2,5 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "slingrun",
   "version": "1.0.0",
-  "description": "Schedule TypeScript scripts and share configurable copies with clients using Slingrun."
+  "description": "Schedule a TypeScript script as a cloud cron job, run it from a webhook, or share a link clients can configure. Preview a run before deploying with Slingrun."
 }
