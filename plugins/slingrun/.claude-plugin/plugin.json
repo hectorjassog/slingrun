@@ -3,7 +3,7 @@
   "author": {
     "name": "Slingrun"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Schedule a TypeScript script as a cloud cron job, run it from a webhook, or share a link clients can configure. Preview a run before deploying with Slingrun.",
   "keywords": [
     "typescript",
