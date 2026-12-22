@@ -316,3 +316,79 @@ test("OpenAI directory package declares only public read-only tools and complete
   assert.equal(meta.review.demo_recording_url, "https://slingrun.com/directory-demo.mp4");
   assert.equal(readFileSync("site/directory-demo.mp4").toString("ascii", 4, 8), "ftyp");
 });
+
+test("discover, deploy, run and hand off a starter between independent accounts", async t => {
+  const dir = temp();
+  const cloud = await startCloudServer({ port: 0, dataDir: dir });
+  t.after(async () => {
+    await cloud.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const page = async (path: string) => {
+    const r = await fetch(cloud.url + path);
+    assert.equal(r.status, 200, path);
+    return r.text();
+  };
+  const home = await page("/");
+  const map = await page("/sitemap.xml");
+  const agents = await page("/llms.txt");
+  for (const slug of ["run-typescript-on-a-schedule", "share-a-script-with-a-client", "website-change-alerts"]) {
+    const path = "/guides/" + slug;
+    for (const index of [home, map, agents]) assert.ok(index.includes(path));
+    assert.ok((await page(path)).includes('rel="canonical" href="https://slingrun.com' + path + '"'));
+  }
+  const app = await page("/app");
+  assert.ok(app.includes("Deploy daily report"));
+  for (const html of [home, app]) {
+    const inline = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(inline);
+    new Function(inline[1]);
+  }
+  const catalog = JSON.parse(await page("/v1/recipes")).recipes;
+  assert.equal(new Set(catalog.map((r: { slug: string }) => r.slug)).size, 15);
+  for (const r of catalog) {
+    assert.ok(map.includes("/r/" + r.slug + "</loc>"));
+    assert.ok((await page("/r/" + r.slug)).includes("clone " + r.slug));
+  }
+  const post = (path: string, body = {}, headers = {}) =>
+    fetch(cloud.url + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const account = async () => ({ authorization: "Bearer " + (await (await post("/v1/auth/instant")).json()).token });
+  const creator = await account();
+  const client = await account();
+  const load = async (slug: string) => JSON.parse(await page("/v1/recipes/" + slug)).recipe;
+  const report = await load("daily-window");
+  const start = performance.now();
+  const deploy = () => post("/v1/deploy", { source: report.source }, { ...creator, "if-none-match": "*" });
+  const deployed = await (await deploy()).json();
+  assert.equal(deployed.cron, report.schedule);
+  const first = await (await post(new URL(deployed.webhookUrl).pathname, report.defaultInput, creator)).json();
+  assert.equal(first.status, "ok");
+  assert.equal(Date.parse(first.output.toExclusive) - Date.parse(first.output.fromInclusive), 86400000);
+  t.diagnostic("Local API deploy and first run in ms " + Math.round(performance.now() - start));
+  assert.equal((await deploy()).status, 412);
+  const quote = await load("project-quote");
+  const share = await (await post("/v1/shares", { source: quote.source }, creator)).json();
+  const path = "/v1/shares/" + share.shareId;
+  const input = { ...quote.defaultInput, hours: 8 };
+  assert.equal((await post(path + "/preview", { input })).status, 200);
+  const copy = await (await post(path + "/activate", { input, cron: null }, client)).json();
+  assert.equal(copy.cron, null);
+  const run = await post(new URL(copy.webhookUrl).pathname, input, client);
+  assert.equal((await run.json()).output.total, 600);
+  const result = metrics(dir);
+  assert.equal(result.creatorsWithFirstSuccess, 1);
+  assert.equal(result.externalRecipientsSucceeded, 1);
+  assert.equal(result.creatorsWithSuccessfulRecipient, 1);
+  assert.equal(result.knownSetupTimes, 1);
+});
+
+test("hosted request budgets isolate owners and expire at the next minute", async () => {
+  const { WorkerPool } = await import("../src/runtime/isolation.ts");
+  const pool = new WorkerPool();
+  for (let i = 0; i < 60; i++) assert.ok(pool.allowOutbound("a", "https://example.com/" + i, 0));
+  assert.equal(pool.allowOutbound("a", "https://Example.com./", 1), false);
+  assert.ok(pool.allowOutbound("b", "https://example.com/", 1));
+  for (let i = 0; i < 60; i++) assert.ok(pool.allowOutbound("a", "https://other.example/", 2));
+  assert.equal(pool.allowOutbound("a", "https://third.example/", 59999), false);
+  assert.ok(pool.allowOutbound("a", "https://example.com/", 60000));
+});

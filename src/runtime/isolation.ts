@@ -12,6 +12,26 @@ export class WorkerPool {
   private active = 0;
   private counts = new Map<string, number>();
 
+  // Only keep counters for the current UTC minute. Never retain full target URLs.
+  private outboundMinute = -1;
+  private outbound = new Map<string, number>();
+
+  allowOutbound(owner: string, url: string, now = Date.now()): boolean {
+    const minute = Math.floor(now / 60_000);
+    if (this.outboundMinute !== minute) {
+      this.outbound.clear();
+      this.outboundMinute = minute;
+    }
+    const host = new URL(url).hostname.replace(/\.$/, "");
+    const key = owner + ":" + host;
+    const total = this.outbound.get(owner) ?? 0;
+    const targeted = this.outbound.get(key) ?? 0;
+    if (total >= 120 || targeted >= 60 || (this.outbound.size >= 10000 && !targeted)) return false;
+    this.outbound.set(owner, total + 1);
+    this.outbound.set(key, targeted + 1);
+    return true;
+  }
+
   constructor(image?: string) {
     if (image && !/^[a-z0-9][a-z0-9._/:@-]+$/.test(image)) throw Error("Invalid worker image");
     this.image = image;

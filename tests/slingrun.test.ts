@@ -653,10 +653,62 @@ describe("Watcher release regressions", () => {
         assert.equal(Boolean(result.command), valid);
         assert.equal((await suggestions()).length, valid ? 1 : 0);
       }
+      const preview = (url: string) => request(cloud.url + "/v1/demo/watch", {
+        method: "POST", body: JSON.stringify({ url, selector: "title" }),
+      });
+      for (const bad of ["https://shop.example/?key=private", "https://user@shop.example/"]) {
+        const rejected = await preview(bad);
+        assert.equal(rejected.status, 400);
+        assert.ok(!(await rejected.text()).includes(bad));
+      }
+      for (let i = 0; i < 9; i++) assert.equal((await preview(url)).status, 200);
+      const limited = await preview(url);
+      assert.equal(limited.status, 429);
+      assert.equal(limited.headers.get("retry-after"), "60");
       assert.equal((await (await request(cloud.url + "/health")).json()).version, VERSION);
     } finally {
       restore();
       await cloud.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Public starter workflows", () => {
+  it("runs every starter with editable defaults and detects changes only once", async () => {
+    const { STARTERS } = await import("../src/cloud/starters.ts");
+    const dir = mkdtempSync(join(tmpdir(), "slingrun-starters-"));
+    const store = new SlingrunStore(":memory:");
+    let title = "Slingrun";
+    const restore = fixture(() => ({ html: "<title>" + title + "</title><h1>" + title + "</h1>", status: 200 }));
+    try {
+      assert.equal(new Set(STARTERS.map(r => r.slug)).size, 10);
+      for (const r of STARTERS) writeFileSync(join(dir, r.slug + ".ts"), r.source);
+      const all = await discoverWorkflows(dir);
+      assert.equal(all.length, STARTERS.length);
+      for (const r of STARTERS) {
+        const wf = all.find(w => w.id === r.slug)!;
+        assert.deepEqual(wf.trigger.defaultInput, r.defaultInput);
+        assert.equal(wf.trigger.cron, r.schedule);
+        const run = async () => {
+          const record = await executeWorkflowFile({ filePath: wf.filePath, workflowId: r.slug, input: r.defaultInput, store });
+          assert.equal(record.status, "ok", r.slug + " " + JSON.stringify(record.error));
+          return record.output as Record<string, unknown>;
+        };
+        title = "Slingrun";
+        const first = await run();
+        if (r.category === "watcher") {
+          assert.equal(first.alert, false);
+          title = "Updated ".repeat(10);
+          assert.equal((await run()).alert, true);
+          assert.equal((await run()).alert, false);
+        } else if (r.slug === "project-quote") {
+          assert.deepEqual(first, { total: 1200, deposit: 300, balance: 900 });
+        } else assert.ok(Object.keys(first).length >= 2);
+      }
+    } finally {
+      restore();
+      store.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });

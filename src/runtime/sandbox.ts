@@ -236,6 +236,12 @@ function execute(options: ExecuteOptions, image?: string): Promise<RunRecord> {
           }
           inFlight++;
           try {
+            if (options.pool && ["http.fetch", "browser.html", "browser.scrape"].includes(msg.method)) {
+              const owner = options.workflowId?.split(":")[0] ?? "local";
+              if (!options.pool.allowOutbound(owner, String(msg.params?.url))) {
+                throw Error("Hosted request limit reached. Try again next minute.");
+              }
+            }
             const result = await handleRpc(msg.method, msg.params ?? {}, {
               workflowId: boundWorkflowId,
               store: options.store,

@@ -3,19 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>slingrun — watch anything on the web without cloud boilerplate or AI overkill</title>
-  <meta name="description" content="Fair-source (FSL-1.1-ALv2) deterministic workflow runtime for coders and coding agents. One TypeScript file -> Webhook, Cron, KV State, Browser scraper, Slack/Discord alerts, and remote MCP tool." />
+  <title>Schedule TypeScript scripts, share workflows and monitor websites | Slingrun</title>
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="Agent guide" />
+  <link rel="alternate" type="application/json" href="/v1/recipes" title="Workflow recipes" />
+  <meta name="description" content="Run a report with your laptop off, give a client a configurable copy or get Slack and Discord alerts when a page changes." />
   <link rel="canonical" href="https://slingrun.com/" />
   <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="slingrun" />
-  <meta property="og:title" content="slingrun — watch anything without cloud boilerplate or AI overkill" />
-  <meta property="og:description" content="One TypeScript file -> Webhook, Cron, KV State, Browser scraper, Slack/Discord alerts, and remote HTTPS MCP tool. 0 AI tokens in prod." />
+  <meta property="og:title" content="Schedule TypeScript scripts, share workflows and monitor websites | Slingrun" />
+  <meta property="og:description" content="Run a report with your laptop off, give a client a configurable copy or get Slack and Discord alerts when a page changes." />
   <meta property="og:url" content="https://slingrun.com/" />
   <meta property="og:image" content="https://slingrun.com/og.svg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="slingrun — watch anything without cloud boilerplate or AI overkill" />
-  <meta name="twitter:description" content="1 TypeScript file -> Webhook, Cron, KV State, Browser, and remote MCP tool in milliseconds. Fair source." />
+  <meta name="twitter:title" content="Schedule TypeScript scripts, share workflows and monitor websites | Slingrun" />
+  <meta name="twitter:description" content="Run a report with your laptop off, give a client a configurable copy or get Slack and Discord alerts when a page changes." />
   <meta name="twitter:image" content="https://slingrun.com/og.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -116,6 +118,14 @@
       max-width: 660px;
     }
 
+    .paths { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:32px; }
+    .paths a { padding:18px; color:var(--fg); border:1px solid var(--border); border-radius:6px; background:var(--surface); }
+    .paths a:hover, .paths a:focus-visible { border-color:var(--green); text-decoration:none; }
+    .paths strong { display:block; font:500 12px var(--mono); color:var(--green); margin-bottom:10px; }
+    .paths span { display:block; font-size:14px; line-height:1.5; color:var(--fg-dim); }
+    @media (max-width:680px) { .paths { grid-template-columns:1fr; } .paths a { padding:12px; } }
+    .cmd-box { max-width:100%; text-align:left; }
+    #cmd-text { overflow-wrap:anywhere; }
     /* CLI Copy Bar */
     .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 44px; }
     .cmd-box {
@@ -353,19 +363,26 @@
     </nav>
 
     <div class="hero">
-      <div class="kicker">FAIR-SOURCE WATCHERS &amp; WORKFLOWS · 0 AI TOKENS IN PROD · 1 FILE</div>
-      <h1>Watch anything on the web.<br /><span class="dim">Without cloud boilerplate—or AI overkill.</span></h1>
-      <p class="sub">
-        Run any TypeScript script or web watcher in the cloud after your laptop closes—and turn it into a shareable link others can configure on their phone without touching infrastructure.
-      </p>
-
+      <div class="kicker">SLINGRUN CLOUD / TYPESCRIPT WORKFLOWS</div>
+      <h1>Close your laptop.<br /><span class="dim">Keep your scripts on schedule.</span></h1>
+      <p class="sub">Turn a TypeScript task into a scheduled job. Start with a daily report, give a client a copy or get an alert when a page changes.</p>
+      <div class="paths">
+        <a href="/guides/run-typescript-on-a-schedule"><strong>01 / SCHEDULE →</strong><span>Run a daily report at 08:00 UTC and check the result in your browser.</span></a>
+        <a href="/guides/share-a-script-with-a-client"><strong>02 / SHARE →</strong><span>Send a project estimate your client can adjust without editing code.</span></a>
+        <a href="/guides/website-change-alerts"><strong>03 / MONITOR →</strong><span>Watch one line on a page and send changes to Slack or Discord.</span></a>
+      </div>
+      <div class="cta-row">
+        <a class="btn" href="/app">Start a daily report →</a>
+        <a class="btn ghost" href="/recipes">Browse recipes</a>
+      </div>
+      <h2>Try a website check</h2>
+      <p class="sub">Test a public page you have permission to read. Omit private data and query strings. Testing reads the page once. Running the copied command with <code>--deploy</code> starts a Cloud schedule.</p>
       <div class="cta-row">
         <button class="cmd-box" id="copy-cmd" type="button" title="Copy command">
           <span class="prompt">$</span>
           <span id="cmd-text">npx slingrun watch https://slingrun.com --selector '#cloud h3' --every weekly --deploy</span>
           <span class="copy-tag" id="copy-label">COPY</span>
         </button>
-        <a class="btn" href="#cloud">Get Cloud Access</a>
         <a class="btn ghost" href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">Read Source</a>
       </div>
 
@@ -381,14 +398,14 @@
         </div>
         <form class="watch-bar" id="watch-form">
           <span class="prompt" style="font-size:12px;">watch</span>
-          <input class="watch-input watch-url" id="watch-url" type="url" value="https://news.ycombinator.com" placeholder="https://competitor.com/pricing" required />
-          <input class="watch-input watch-sel" id="watch-sel" type="text" value="title" placeholder="CSS selector (h1, .price)" required />
+          <input class="watch-input watch-url" id="watch-url" type="url" aria-label="Public page URL" value="https://slingrun.com" placeholder="https://competitor.com/pricing" required />
+          <input class="watch-input watch-sel" id="watch-sel" type="text" aria-label="CSS selector" value="title" placeholder="CSS selector (h1, .price)" required />
           <button class="term-run" id="simulate-btn" type="submit">▶ TEST LIVE</button>
         </form>
         <div class="presets">
           <span>try:</span>
-          <button class="preset-btn" type="button" data-url="https://news.ycombinator.com" data-sel="title">news.ycombinator.com (title)</button>
-          <button class="preset-btn" type="button" data-url="https://example.com" data-sel="title">example.com (title)</button>
+          <button class="preset-btn" type="button" data-url="https://slingrun.com" data-sel="#cloud h3">Free plan price</button>
+          <button class="preset-btn" type="button" data-url="https://slingrun.com/recipes" data-sel="title">Recipe catalog title</button>
           <button class="preset-btn" type="button" data-url="https://slingrun.com" data-sel="h1">slingrun.com (h1)</button>
         </div>
         <pre class="term-body" id="live-output" style="display:none;min-height:0;border-bottom:1px solid var(--border);background:#09090b;padding:12px 18px;"></pre>
@@ -514,7 +531,7 @@
 
     <section id="cloud" style="border-bottom:none;">
       <div class="sec-head">// pricing · no credit card to start</div>
-      <h2>Start free in 10 seconds. Upgrade only when you need heavy infra.</h2>
+      <h2>Start with five free workflows.</h2>
       <div class="grid-3" style="grid-template-columns:1fr 1fr;margin-bottom:24px;">
         <div class="cell">
           <div class="cell-tag">FREE · LIVE NOW</div>
@@ -524,7 +541,7 @@
         <div class="cell">
           <div class="cell-tag" style="color:var(--amber);">PRO · BETA WAITLIST</div>
           <h3 style="font-size:22px;font-family:var(--mono);margin-bottom:10px;">$19 <span style="font-size:12px;color:var(--fg-muted);font-weight:400;">/ mo</span></h3>
-          <p>Unlimited workflows, managed Playwright Chromium fleet + stealth proxies for JS-heavy sites, verified transactional email delivery, higher cron frequency, and longer run log retention.</p>
+          <p>Unlimited workflows, managed Playwright Chromium fleet for JS-heavy sites, verified transactional email delivery, higher cron frequency, and longer run log retention.</p>
         </div>
       </div>
 
@@ -554,6 +571,7 @@
         <a href="/vs/alternatives">compare</a> ·
         <a href="/terms">terms</a> ·
         <a href="/privacy">privacy</a> ·
+        <a href="/llms.txt">agent guide</a> ·
         <a href="/aup">acceptable use</a> ·
         <a href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">github</a>
       </span>

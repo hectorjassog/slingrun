@@ -1,6 +1,6 @@
 import { forecastCloudCron } from "../server/cron.ts";
 import { VERSION } from "../version.ts";
-import { PUBLIC_RECIPES, getPublicRecipe } from "./recipes.ts";
+import { DIRECTORY_RECIPES } from "./recipes.ts";
 
 function tool(name: string, title: string, description: string, properties: Record<string, unknown> = {}) {
   return {
@@ -25,7 +25,7 @@ const tools = [
     {
       slug: {
         type: "string",
-        enum: PUBLIC_RECIPES.map((r) => r.slug),
+        enum: DIRECTORY_RECIPES.map((r) => r.slug),
         description: "Public recipe identifier from list_recipes.",
       },
     },
@@ -89,11 +89,11 @@ function call(name: string, args: Record<string, unknown>, owner?: OwnerStatus) 
   if (owner) return result(name === "runs" ? { runs: owner.runs() } : { workflows: owner.workflows() });
   if (name === "list_recipes")
     return result({
-      recipes: PUBLIC_RECIPES.map(({ slug, name, tagline, schedule }) => ({ slug, name, tagline, schedule })),
+      recipes: DIRECTORY_RECIPES.map(({ slug, name, tagline, schedule }) => ({ slug, name, tagline, schedule })),
       timezone: "UTC",
     });
   if (name === "inspect_recipe") {
-    const r = typeof args.slug === "string" && getPublicRecipe(args.slug);
+    const r = typeof args.slug === "string" && DIRECTORY_RECIPES.find((recipe) => recipe.slug === args.slug);
     if (!r) return invalid;
     return result({
       slug: r.slug,

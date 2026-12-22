@@ -4,8 +4,15 @@
 
 # Slingrun
 
-> **Fractional servers for deterministic workflows, micro-backends, and MCP tools.**  
-> Write one TypeScript file. Get a **Webhook**, **Cron job**, **KV State**, **Browser scraper**, **Email alert**, and **MCP tool** in under 30 seconds—with zero LLM tokens burned in production.
+Run a short TypeScript task on a schedule, hand off a copy to a client or watch a page for changes. Node.js 22.15+ and npm are enough to start.
+
+| Goal | First step |
+| --- | --- |
+| [Keep a script running after I close my laptop](https://slingrun.com/guides/run-typescript-on-a-schedule) | Open [My automations](https://slingrun.com/app) in an empty account, choose **Deploy daily report**, then **Run now**. |
+| [Turn a script into a shareable link for a client](https://slingrun.com/guides/share-a-script-with-a-client) | Run `npx slingrun clone project-quote`, review all public contents, then `npx slingrun share workflows/project-quote.ts --sample`. |
+| [Monitor a website and alert me when it changes](https://slingrun.com/guides/website-change-alerts) | Verify an authorized selector below. Configure a private webhook for alerts. |
+
+Browse [all recipes](https://slingrun.com/recipes) or use the [agent guide](https://slingrun.com/llms.txt) and [JSON catalog](https://slingrun.com/v1/recipes). The CLI can create a separate Cloud tenant from your email login. Deploying a matching ID updates the existing workflow.
 
 [slingrun.com](https://slingrun.com) · [Deploy Guide](./DEPLOY.md) · [Use with Codex](#use-with-codex) · [Use with Claude Code](#use-with-claude-code)
 
@@ -14,8 +21,8 @@
 ## Verify a price watcher
 
 ```sh
-npx slingrun@0.6.1 watch https://slingrun.com --selector "#cloud h3" --every weekly --id price-check
-npx slingrun@0.6.1 test workflows/price-check.ts --dry-run
+npx slingrun@0.6.4 watch https://slingrun.com --selector "#cloud h3" --every weekly --id price-check
+npx slingrun@0.6.4 test workflows/price-check.ts --dry-run
 ```
 
 Run from a plain directory with Node and npm. The example reads the first pricing heading on Slingrun. Replace the URL and selector to track your own target. For a second watcher use a different `--id`. To intentionally replace a local watcher, repeat the watch command with `--force`. A failed selector check exits nonzero before writing or deploying. An uptime watch without a selector can start while the target is down.
@@ -146,3 +153,9 @@ npm run build && npm run typecheck && npm test
 ## License
 
 Fair Source — [FSL-1.1-Apache-2.0](./LICENSE) (free to use, modify, and self-host; non-competing hosted service restriction; converts to Apache 2.0 after 2 years).
+
+### Hosted request limits
+
+Use only authorized targets and follow the site's own limits even when they are lower. The Cloud controller allows up to 120 HTTP and browser calls per tenant per UTC minute, with up to 60 to one hostname. Anonymous share previews share a separate execution budget. Rate-limited calls fail and can be retried next minute when safe.
+
+The public website checker accepts plain HTTP(S) URLs without credentials, query strings or fragments. Per minute it permits 15 attempts per IP, 12 per target hostname and 90 overall. Shared previews allow 10 per IP and 60 overall. Each tenant can attempt 30 deployments and 20 activations per minute. Counters are held in memory per controller and reset on restart.

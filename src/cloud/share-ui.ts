@@ -606,9 +606,42 @@ export function renderDashboardHtml(): string {
       const runsData = await runsRes.json();
 
       wfList.textContent = "";
-      if (!wfData.workflows || wfData.workflows.length === 0) {
+      if (!wfRes.ok || !Array.isArray(wfData.workflows)) {
+        wfList.appendChild(el("p", {}, "Could not load your workflows. Refresh to try again."));
+        return;
+      }
+      if (wfData.workflows.length === 0) {
         const empty = el("div", { className: "card" });
-        empty.appendChild(el("p", { style: "margin:0;color:var(--dim);" }, "No active automations yet. Open a shared link or clone a recipe from /recipes."));
+        empty.appendChild(el("strong", {}, "Schedule your first report"));
+        empty.appendChild(el("p", {}, "Daily reporting window calculates yesterday’s UTC dates at 08:00 UTC each day. It uses one workflow slot and makes no network calls. You can pause or delete it here."));
+        empty.appendChild(el("p", {}, "After deployment choose Run now to see the dates immediately."));
+        const start = el("button", { className: "btn sm", type: "button" }, "Deploy daily report");
+        const actions = el("div", { className: "row" });
+        actions.appendChild(start);
+        actions.appendChild(el("a", { href: "/r/daily-window" }, "Review source"));
+        actions.appendChild(el("a", { href: "/recipes" }, "Other recipes"));
+        empty.appendChild(actions);
+        const feedback = el("p", { role: "status" });
+        empty.appendChild(feedback);
+        start.addEventListener("click", async () => {
+          start.disabled = true;
+          feedback.textContent = "Deploying daily report…";
+          try {
+            const recipeResponse = await fetch("/v1/recipes/daily-window");
+            if (!recipeResponse.ok) throw Error("Could not load the recipe.");
+            const { recipe } = await recipeResponse.json();
+            const response = await fetch("/v1/deploy", {
+              method: "POST",
+              headers: { "content-type": "application/json", "if-none-match": "*" },
+              body: JSON.stringify({ source: recipe.source }),
+            });
+            if (!response.ok) throw Error((await response.json()).error || "Deployment failed.");
+            await loadDashboard();
+          } catch (error) {
+            feedback.textContent = error.message + " Refresh to check your workflows before retrying.";
+            start.disabled = false;
+          }
+        });
         wfList.appendChild(empty);
       } else {
         for (const wf of wfData.workflows) {

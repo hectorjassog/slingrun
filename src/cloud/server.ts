@@ -485,7 +485,7 @@ export async function startCloudServer(options: CloudServerOptions = {}): Promis
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#09090b"/><g transform="translate(8, 13) scale(0.19)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g></svg>`;
 
-const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#09090b"/><rect x="44" y="44" width="1112" height="542" rx="14" fill="#0e0e11" stroke="#27272a" stroke-width="2"/><g transform="translate(94, 82) scale(0.18)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g><text x="154" y="110" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="30" font-weight="700" letter-spacing="-1.2">slingrun</text><text x="96" y="245" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="60" font-weight="700" letter-spacing="-1.8">Watch anything on the web.</text><text x="96" y="315" fill="#71717a" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.4">Without cloud boilerplate or AI overkill.</text><rect x="96" y="382" width="1008" height="74" rx="8" fill="#131317" stroke="#34343e" stroke-width="2"/><text x="124" y="428" fill="#4ade80" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="24">$ npx slingrun watch https://example.com --selector title --every 1h --deploy</text><text x="96" y="528" fill="#a1a1aa" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="22">1 TypeScript file  ·  Webhook + Cron + KV State + Browser + Remote MCP  ·  0 AI tokens</text></svg>`;
+const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#09090b"/><rect x="44" y="44" width="1112" height="542" rx="14" fill="#0e0e11" stroke="#27272a" stroke-width="2"/><g transform="translate(94, 82) scale(0.18)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g><text x="154" y="110" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="30" font-weight="700" letter-spacing="-1.2">slingrun</text><text x="96" y="245" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="60" font-weight="700" letter-spacing="-1.8">Run scripts on a schedule.</text><text x="96" y="315" fill="#71717a" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.4">Share a workflow or get a change alert.</text><rect x="96" y="382" width="1008" height="74" rx="8" fill="#131317" stroke="#34343e" stroke-width="2"/><text x="124" y="428" fill="#4ade80" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="24">$ npx slingrun watch https://example.com --selector title --every 1h --deploy</text><text x="96" y="528" fill="#a1a1aa" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="22">1 TypeScript file  ·  Webhook + Cron + KV State + Browser + Remote MCP  ·  0 AI tokens</text></svg>`;
 
   const server = createServer(async (req, res) => {
     try {
@@ -806,11 +806,22 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         }
         const raw = await readBody(req, 4_096);
         const body = JSON.parse(raw || "{}") as { url?: string; selector?: string };
-        const targetUrl = String(body.url ?? "https://news.ycombinator.com").trim();
+        const targetUrl = String(body.url ?? "https://slingrun.com").trim();
         const selector = String(body.selector ?? "title").trim();
         if (!targetUrl || !selector || targetUrl.length > 500 || selector.length > 120) {
           sendJson(res, 400, { error: "Provide a valid http(s) url and CSS selector." });
           return;
+        }
+        const target = URL.parse(targetUrl);
+        if (!target || !["http:", "https:"].includes(target.protocol) || target.username || target.password ||
+            target.search || target.hash || /[\x00-\x1f\x7f]/.test(targetUrl + selector)) {
+          return sendJson(res, 400, { ok: false, error: "Use a public HTTP(S) page without credentials, query parameters or fragments." });
+        }
+        // Shared across visitors on this controller. Bound both origin traffic and overall work.
+        if (!checkRateLimit(req, "hook:watch-host:" + target.hostname.replace(/\.$/, ""), 12) ||
+            !checkRateLimit(req, "hook:watch-total", 90)) {
+          res.setHeader("retry-after", "60");
+          return sendJson(res, 429, { ok: false, error: "Public preview capacity reached. Retry in a minute." });
         }
         const t0 = Date.now();
         try {
@@ -828,7 +839,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           if (extracted !== null) {
             recordVerifiedSelector(targetUrl, selector, resScrape.engine, durationMs);
           }
-          const safeSel = /[^a-zA-Z0-9._#-]/.test(selector) ? JSON.stringify(selector) : selector;
+          const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
           sendJson(res, 200, {
             ok: extracted !== null,
             url: targetUrl,
@@ -839,7 +850,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
             durationMs,
             llmTokensUsed: 0,
             ...(extracted
-              ? { command: `npx slingrun watch ${targetUrl} --selector ${safeSel} --every 1h --deploy` }
+              ? { command: `npx slingrun watch ${quote(targetUrl)} --selector ${quote(selector)} --every 1h --deploy` }
               : { error: healthy
                   ? `Selector "${selector}" matched no text on ${targetUrl}.${hint}`
                   : `Target returned HTTP ${resScrape.status}. Check the URL before deploying.` }),
@@ -1419,7 +1430,8 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           sendJson(res, 403, { error: "Same-origin application/json request required." });
           return;
         }
-        if (!checkRateLimit(req, "share-preview", 10, 60_000)) {
+        if (!checkRateLimit(req, "share-preview", 10) || !checkRateLimit(req, "hook:preview-total", 60)) {
+          res.setHeader("retry-after", "60");
           sendJson(res, 429, { error: "Preview rate limit reached. Try again in a minute." });
           return;
         }
@@ -1476,6 +1488,10 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         if (!tenant) {
           sendJson(res, 401, { error: "Sign in required to activate your copy." });
           return;
+        }
+        if (!checkRateLimit(req, "hook:activate:" + tenant, 20)) {
+          res.setHeader("retry-after", "60");
+          return sendJson(res, 429, { error: "Activation limit reached. Retry in a minute." });
         }
         const shareId = shareActivateMatch[1];
         const share = getShareById(shareId);
@@ -1642,6 +1658,10 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           sendJson(res, 401, { error: "Unauthorized. Run `slingrun login` first." });
           return;
         }
+        if (!checkRateLimit(req, "hook:deploy:" + tenant, 30)) {
+          res.setHeader("retry-after", "60");
+          return sendJson(res, 429, { error: "Deployment limit reached. Retry in a minute." });
+        }
         const raw = await readBody(req, MAX_SOURCE_BYTES + 16_384);
         const body = JSON.parse(raw || "{}") as { source?: string };
         if (typeof body.source !== "string" || body.source.trim().length === 0) {
@@ -1675,6 +1695,9 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         }
 
         const existingWorkflow = getTenantWorkflow(tenant, meta.id);
+        if (existingWorkflow && req.headers["if-none-match"] === "*") {
+          return sendJson(res, 412, { error: "This workflow already exists. Refresh to see your existing schedule." });
+        }
         if (!existingWorkflow) {
           const currentCount = listTenantWorkflows(tenant).length;
           if (currentCount >= FREE_TENANT_MAX_WORKFLOWS) {

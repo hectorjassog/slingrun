@@ -1,9 +1,10 @@
+import { STARTERS } from "./starters.ts";
 import { PRICE_INPUT, WATCH_TEXT_CHECK } from "../watch-input.ts";
 
 export interface PublicRecipe {
   slug: string;
   name: string;
-  category: "watcher" | "radar" | "monitor" | "tracker";
+  category: "watcher" | "radar" | "monitor" | "tracker" | "report" | "client";
   tagline: string;
   description: string;
   schedule: string;
@@ -12,7 +13,7 @@ export interface PublicRecipe {
   source: string;
 }
 
-export const PUBLIC_RECIPES: readonly PublicRecipe[] = [
+export const DIRECTORY_RECIPES: readonly PublicRecipe[] = [
   {
     slug: "ai-pricing-watch",
     name: "AI API Pricing Watcher",
@@ -302,6 +303,9 @@ export default defineWorkflow({
 `,
   },
 ];
+
+// Preserve the reviewed MCP catalog while expanding web and CLI discovery.
+export const PUBLIC_RECIPES = [...DIRECTORY_RECIPES, ...STARTERS];
 
 export function getPublicRecipe(slug: string): PublicRecipe | undefined {
   return PUBLIC_RECIPES.find((r) => r.slug === slug);
