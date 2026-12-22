@@ -14,7 +14,7 @@ Run a short TypeScript task on a schedule, hand off a copy to a client or watch 
 
 Browse [all recipes](https://slingrun.com/recipes) or use the [agent guide](https://slingrun.com/llms.txt) and [JSON catalog](https://slingrun.com/v1/recipes). The CLI can create a separate Cloud tenant from your email login. Deploying a matching ID updates the existing workflow.
 
-[slingrun.com](https://slingrun.com) · [Deploy Guide](./DEPLOY.md) · [Use with Codex](#use-with-codex) · [Use with Claude Code](#use-with-claude-code)
+[slingrun.com](https://slingrun.com) · [Deploy Guide](./DEPLOY.md) · [Use with Codex](#use-with-codex) · [Use with Claude Code](#use-with-claude-code) · [Use with Antigravity](#use-with-antigravity)
 
 ---
 
@@ -93,6 +93,17 @@ npm run slingrun -- deploy examples/calc-metrics.ts
 ```
 
 ---
+
+## Use with Antigravity
+
+From this checkout, install the [Slingrun skill and public planner](./integrations/antigravity/README.md).
+
+```sh
+agy plugin validate ./integrations/antigravity --strict
+agy plugin install ./integrations/antigravity
+```
+
+Start a new conversation and ask “How many checks would an hourly website monitor run in 30 days?” Planning needs no account. Deployment and public sharing require separate approval and the Slingrun CLI. Remove with `agy plugin uninstall slingrun`. Cloud schedules continue until you pause or delete them.
 
 ## Use with Codex
 

@@ -392,3 +392,25 @@ test("hosted request budgets isolate owners and expire at the next minute", asyn
   assert.equal(pool.allowOutbound("a", "https://third.example/", 59999), false);
   assert.ok(pool.allowOutbound("a", "https://example.com/", 60000));
 });
+
+test("Antigravity bundles canonical guidance, branding and only the public planner", t => {
+  const dir = temp();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync("integrations/antigravity", dir, { recursive: true });
+  const manifest = json(join(dir, "plugin.json"));
+  assert.equal(manifest.name, "slingrun");
+  assert.equal(manifest.displayName, "Slingrun");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.suggestedPrompts.length, 3);
+  assert.equal(manifest.logo, "assets/icon.png");
+  const logo = readFileSync(join(dir, manifest.logo));
+  assert.equal(logo.readUInt32BE(16), logo.readUInt32BE(20));
+  assert.ok(logo.readUInt32BE(16) >= 128);
+  assert.match(readFileSync(join(dir, "README.md"), "utf8"), /agy plugin uninstall slingrun/);
+  assert.deepEqual(json(join(dir, "mcp_config.json")), {
+    mcpServers: { planner: { url: "https://slingrun.com/mcp" } },
+  });
+  const skill = readFileSync(join(dir, "skills/slingrun/SKILL.md"), "utf8");
+  assert.ok(skill.startsWith(readFileSync("SKILL.md", "utf8")));
+  for (const tool of ["list_recipes", "inspect_recipe", "preview_schedule"]) assert.ok(skill.includes(tool));
+});

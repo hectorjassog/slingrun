@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "planner": { "url": "https://slingrun.com/mcp" }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "slingrun",
+  "displayName": "Slingrun",
+  "description": "Plan TypeScript cron jobs that run with your laptop closed, prepare shareable client workflows and preview schedules for website change alerts.",
+  "version": "1.0.0",
+  "logo": "assets/icon.png",
+  "author": { "name": "Slingrun", "url": "https://slingrun.com" },
+  "homepage": "https://slingrun.com/guides",
+  "repository": "https://github.com/hectorjassog/slingrun",
+  "license": "FSL-1.1-ALv2",
+  "keywords": ["typescript", "cron", "workflow automation", "client handoff", "website monitoring", "slack", "discord"],
+  "suggestedPrompts": [
+    "Keep this TypeScript report running at 9 AM UTC on weekdays after I close my laptop.",
+    "Turn this script into a shareable link for a client. Show me what would be public first.",
+    "Plan an hourly website change alert for Slack and estimate the monthly checks."
+  ]
+}
