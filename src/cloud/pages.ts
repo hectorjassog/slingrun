@@ -426,7 +426,7 @@ function renderShell(opts: {
   <title>${opts.title}</title>
   <meta name="description" content="${opts.description}" />
   <link rel="canonical" href="${canonical}" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=hare" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=original" />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="${opts.title}" />
   <meta property="og:description" content="${opts.description}" />
@@ -441,9 +441,9 @@ function renderShell(opts: {
   <style>
     :root {
       color-scheme: dark;
-      --bg:#070907; --surface:#0c100c; --panel:#101710; --border:#293429; --border-strong:#415041;
-      --fg:#eff5eb; --dim:#b5c1b4; --muted:#93a492; --green:#72ff64; --amber:#f59e0b;
-      --display: var(--mono);
+      --bg:#09090b; --surface:#0e0e11; --panel:#121214; --border:#232329; --border-strong:#34343e;
+      --fg:#f4f4f5; --dim:#b5b5be; --muted:#93939e; --green:#4ade80; --amber:#f59e0b;
+      --display: system-ui, sans-serif;
       --mono: "JetBrains Mono", ui-monospace, "Berkeley Mono", SFMono-Regular, Menlo, monospace;
       --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -473,7 +473,7 @@ function renderShell(opts: {
     .mono { font-family:var(--mono); font-size:12.5px; }
     .c-green { color:var(--green); }
     .cta-box { margin-top:44px; padding:22px; background:var(--surface); border:1px solid var(--border-strong); border-radius:0; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
-    .btn { font-family:var(--mono); font-size:12.5px; font-weight:600; padding:10px 16px; border-radius:0; background:var(--fg); color:#070907; }
+    .btn { font-family:var(--mono); font-size:12.5px; font-weight:600; padding:10px 16px; border-radius:0; background:var(--fg); color:#09090b; }
     .btn:hover { background:var(--green); }
     footer { padding:24px 0 44px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; font-family:var(--mono); font-size:12px; color:var(--muted); }
   </style>
@@ -482,7 +482,7 @@ function renderShell(opts: {
   <div class="wrap">
     <nav>
       <a class="brand" href="/">
-        <img width="28" height="28" src="/favicon.ico?v=hare" alt="">
+        <img width="28" height="28" src="/favicon.ico?v=original" alt="">
         <span>slingrun</span>
       </a>
       <div class="nav-links">

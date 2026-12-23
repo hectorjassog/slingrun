@@ -41,9 +41,9 @@ function describeCron(cron?: string): string {
 const SHARED_STYLES = `
     :root {
       color-scheme: dark;
-      --bg:#070907; --surface:#0c100c; --panel:#101710; --border:#293429; --border-strong:#415041;
-      --fg:#eff5eb; --dim:#b5c1b4; --muted:#93a492; --green:#72ff64; --amber:#f59e0b; --red:#f87171;
-      --display: var(--mono);
+      --bg:#09090b; --surface:#0e0e11; --panel:#121214; --border:#232329; --border-strong:#34343e;
+      --fg:#f4f4f5; --dim:#b5b5be; --muted:#93939e; --green:#4ade80; --amber:#f59e0b; --red:#f87171;
+      --display: system-ui, sans-serif;
       --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
       --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -81,7 +81,7 @@ const SHARED_STYLES = `
       display:inline-flex; align-items:center; justify-content:center; gap:8px;
       font-family:var(--mono); font-size:13px; font-weight:600; padding:12px 18px;
       border-radius:0; border:1px solid var(--border-strong); cursor:pointer;
-      background:var(--fg); color:#070907; min-height:44px;
+      background:var(--fg); color:#09090b; min-height:44px;
     }
     .btn:hover { background:var(--green); border-color:var(--green); }
     .btn:disabled { opacity:0.55; cursor:not-allowed; }
@@ -100,7 +100,7 @@ const SHARED_STYLES = `
     footer { padding:20px 0 40px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-family:var(--mono); font-size:11.5px; color:var(--muted); }
 `;
 
-const BRAND_LOGO = `<img width="28" height="28" src="/favicon.ico?v=hare" alt="">`;
+const BRAND_LOGO = `<img width="28" height="28" src="/favicon.ico?v=original" alt="">`;
 
 export function renderSharePageHtml(share: ShareRecord): string {
   const schema = share.metadata.inputSchema as {
@@ -188,7 +188,7 @@ export function renderSharePageHtml(share: ShareRecord): string {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
   <title>${escapeHtml(share.title)} | slingrun</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=hare" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=original" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -485,11 +485,11 @@ export function renderDashboardHtml(): string {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
   <title>My Automations | slingrun</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=hare" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=original" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <style>${SHARED_STYLES} [hidden]{display:none!important} #draft{border-color:#42745c;border-radius:15px} #draft pre{white-space:pre-wrap;overflow-wrap:anywhere} #draft-status{color:#72ff64} #draft p{font-size:15px;line-height:1.55} .btn:not(.secondary,.danger){background:#72ff64} </style>
+  <style>${SHARED_STYLES} [hidden]{display:none!important} #draft{border-color:#3c614b;border-radius:15px} #draft pre{white-space:pre-wrap;overflow-wrap:anywhere} #draft-status{color:#4ade80} #draft p{font-size:15px;line-height:1.55} .btn:not(.secondary,.danger){background:#4ade80} </style>
 </head>
 <body>
   <div class="wrap">

@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="500" height="120" viewBox="0 0 500 120">
-  <rect width="500" height="120" fill="#070907"/>
-  <svg x="18" y="12" width="96" height="96" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" fill="#070907"/>
-  <path fill="#72ff64" d="M3 3h5v2h4v2h3v3h3v2h2V9h-2V6h-3V3h5v2h3v3h2v5h2v3h2v3h2v4h-3v2h-8v-2h-4v3h-3v3H2v-3h3v-3h3v-3H1v-2h10v-2h4v-2h-5v-2H7v-2H5V7H3z"/>
-  <path fill="#070907" d="M22 16h3v3h-3z"/>
-</svg>
-  <text x="125" y="82" fill="#eff5eb" font-family="monospace" font-size="72" font-weight="bold" letter-spacing="-5">slingrun</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="160" viewBox="0 0 600 160" fill="none">
+  <rect width="600" height="160" rx="12" fill="#09090b"/>
+  <g transform="translate(56, 36) scale(0.45)">
+    <polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/>
+    <polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/>
+    <polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/>
+  </g>
+  <text x="196" y="102" fill="#f4f4f5" font-family="'Space Grotesk', Inter, system-ui, -apple-system, sans-serif" font-size="68" font-weight="700" letter-spacing="-2.5">slingrun</text>
 </svg>
