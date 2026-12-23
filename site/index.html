@@ -22,756 +22,443 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #09090b;
-      --surface: #0e0e11;
-      --panel: #131317;
-      --border: #232329;
-      --border-strong: #34343e;
-      --fg: #f4f4f5;
-      --fg-dim: #a1a1aa;
-      --fg-muted: #63636e;
-      --green: #4ade80;
-      --green-dim: rgba(74, 222, 128, 0.12);
-      --amber: #f59e0b;
-      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --display: "Space Grotesk", Inter, -apple-system, BlinkMacSystemFont, sans-serif;
-      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
+<style>
+:root{color-scheme:dark;--mint:#83f5b5;--muted:#abb7b4;--edge:#29302f;--mono:"JetBrains Mono",monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;color:#f5f8f6;background:#090c0d;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+a{color:inherit;text-decoration:none}
+a:hover,summary:hover{color:var(--mint)}
+main,nav,footer{width:min(1160px,90%);margin:auto}
+nav,footer,.row,.brand,.links,.tabs,.agents,.actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+nav,footer,.row{justify-content:space-between}
+nav{height:82px;border-bottom:1px solid var(--edge);font-size:14px}
+.links{gap:32px;color:#c6cecc}
+.brand,h1,h2,h3,.big{font-family:"Space Grotesk",sans-serif;letter-spacing:-.045em;font-weight:600;line-height:1.08;margin:0}
+.brand{font-size:25px;gap:9px}
 
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
-    a { color: inherit; text-decoration: none; }
-
-    /* Subtle terminal scan-grid backdrop */
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      background-image:
-        linear-gradient(to right, rgba(255,255,255,0.022) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255,255,255,0.022) 1px, transparent 1px);
-      background-size: 48px 48px;
-      mask-image: radial-gradient(ellipse 80% 50% at 50% 0%, #000 40%, transparent 100%);
-      z-index: 0;
-    }
-
-    .wrap { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-
-    /* Top Nav */
-    nav {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 60px;
-      border-bottom: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 13px;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 18px; font-weight: 700; letter-spacing: -0.04em; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
-    .nav-links { display: flex; align-items: center; gap: 20px; color: var(--fg-dim); }
-    .nav-links a:hover { color: var(--fg); }
-    .pill {
-      padding: 5px 10px;
-      border: 1px solid var(--border-strong);
-      border-radius: 4px;
-      color: var(--fg);
-      background: var(--surface);
-      font-size: 12px;
-    }
-    .pill:hover { border-color: var(--green); color: var(--green); }
-
-    /* Hero */
-    .hero { padding: 72px 0 56px; border-bottom: 1px solid var(--border); }
-    .kicker {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--green);
-      background: var(--green-dim);
-      border: 1px solid rgba(74, 222, 128, 0.28);
-      padding: 4px 10px;
-      border-radius: 3px;
-      margin-bottom: 24px;
-    }
-    h1 {
-      margin: 0 0 20px;
-      font-family: var(--display);
-      font-size: clamp(34px, 5.2vw, 56px);
-      line-height: 1.04;
-      letter-spacing: -0.04em;
-      font-weight: 700;
-      max-width: 820px;
-    }
-    h1 .dim { color: var(--fg-muted); }
-    .sub {
-      margin: 0 0 32px;
-      font-size: 17px;
-      line-height: 1.55;
-      color: var(--fg-dim);
-      max-width: 660px;
-    }
-
-    .paths { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:32px; }
-    .paths a { padding:18px; color:var(--fg); border:1px solid var(--border); border-radius:6px; background:var(--surface); }
-    .paths a:hover, .paths a:focus-visible { border-color:var(--green); text-decoration:none; }
-    .paths strong { display:block; font:500 12px var(--mono); color:var(--green); margin-bottom:10px; }
-    .paths span { display:block; font-size:14px; line-height:1.5; color:var(--fg-dim); }
-    @media (max-width:680px) { .paths { grid-template-columns:1fr; } .paths a { padding:12px; } }
-    .cmd-box { max-width:100%; text-align:left; }
-    #cmd-text { overflow-wrap:anywhere; }
-    /* CLI Copy Bar */
-    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 44px; }
-    .cmd-box {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 5px;
-      padding: 11px 14px;
-      font-family: var(--mono);
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .cmd-box:hover { border-color: var(--green); }
-    .prompt { color: var(--green); user-select: none; }
-    .copy-tag { color: var(--fg-muted); font-size: 11px; border-left: 1px solid var(--border); padding-left: 10px; }
-    .btn {
-      font-family: var(--mono);
-      font-size: 13px;
-      font-weight: 600;
-      padding: 11px 18px;
-      border-radius: 5px;
-      border: 1px solid var(--border-strong);
-      background: var(--fg);
-      color: #09090b;
-      cursor: pointer;
-    }
-    .btn:hover { background: var(--green); border-color: var(--green); }
-    .btn.ghost { background: transparent; color: var(--fg); }
-    .btn.ghost:hover { border-color: var(--fg); color: var(--fg); background: var(--surface); }
-
-    /* Interactive Terminal */
-    .terminal {
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      overflow: hidden;
-      font-family: var(--mono);
-      font-size: 12.5px;
-    }
-    .term-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 12px;
-      height: 38px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      gap: 8px;
-    }
-    .tabs { display: flex; height: 100%; }
-    .tab {
-      background: none;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--fg-muted);
-      font-family: var(--mono);
-      font-size: 12px;
-      padding: 0 12px;
-      cursor: pointer;
-    }
-    .tab.active { color: var(--fg); border-bottom-color: var(--green); }
-    .tab:hover { color: var(--fg); }
-    .term-run {
-      background: var(--green-dim);
-      color: var(--green);
-      border: 1px solid rgba(74, 222, 128, 0.35);
-      border-radius: 3px;
-      padding: 4px 10px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      cursor: pointer;
-    }
-    .term-run:hover { background: var(--green); color: #09090b; }
-    .watch-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      padding: 10px 14px;
-      background: #0b0b0e;
-      border-bottom: 1px solid var(--border);
-    }
-    .watch-input {
-      background: var(--panel);
-      border: 1px solid var(--border-strong);
-      border-radius: 4px;
-      padding: 7px 10px;
-      color: var(--fg);
-      font-family: var(--mono);
-      font-size: 12px;
-    }
-    .watch-input:focus { outline: none; border-color: var(--green); }
-    .watch-url { flex: 1; min-width: 220px; }
-    .watch-sel { width: 145px; }
-    .presets {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      padding: 7px 14px;
-      background: #0b0b0e;
-      border-bottom: 1px solid var(--border);
-      font-size: 11px;
-      color: var(--fg-muted);
-      align-items: center;
-    }
-    .preset-btn {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      color: var(--fg-dim);
-      border-radius: 3px;
-      padding: 2px 8px;
-      font-family: var(--mono);
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .preset-btn:hover { border-color: var(--green); color: var(--green); }
-    .term-body {
-      margin: 0;
-      padding: 18px;
-      line-height: 1.65;
-      overflow-x: auto;
-      min-height: 280px;
-      color: #d4d4d8;
-    }
-    .c-green { color: var(--green); }
-    .c-amber { color: var(--amber); }
-    .c-dim { color: var(--fg-muted); }
-    .c-white { color: var(--fg); }
-
-    /* Metrics Strip */
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      border-bottom: 1px solid var(--border);
-    }
-    @media (max-width: 720px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
-    .metric {
-      padding: 24px 18px;
-      border-right: 1px solid var(--border);
-      font-family: var(--mono);
-    }
-    .metric:last-child { border-right: none; }
-    .metric .val { font-size: 24px; font-weight: 600; color: var(--fg); margin-bottom: 4px; }
-    .metric .lbl { font-size: 11.5px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.05em; }
-
-    /* Sections */
-    section { padding: 56px 0; border-bottom: 1px solid var(--border); }
-    .sec-head {
-      font-family: var(--mono);
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--fg-muted);
-      margin: 0 0 12px;
-    }
-    h2 { margin: 0 0 28px; font-family: var(--display); font-size: 27px; letter-spacing: -0.03em; font-weight: 700; }
-
-    /* Primitives Grid */
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); }
-    @media (max-width: 820px) { .grid-3 { grid-template-columns: 1fr; } }
-    .cell { background: var(--bg); padding: 22px; }
-    .cell-tag { font-family: var(--mono); font-size: 12px; color: var(--green); margin-bottom: 10px; }
-    .cell h3 { margin: 0 0 8px; font-family: var(--display); font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
-    .cell p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--fg-dim); }
-
-    /* Comparison Table */
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; border: 1px solid var(--border); }
-    th, td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
-    th { font-family: var(--mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); background: var(--surface); }
-    tr.highlight td { background: rgba(74, 222, 128, 0.04); }
-    td.mono { font-family: var(--mono); font-size: 12.5px; }
-
-    /* Waitlist */
-    .waitlist {
-      display: grid;
-      grid-template-columns: 1.2fr 1fr;
-      gap: 32px;
-      align-items: center;
-      background: var(--surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      padding: 28px;
-    }
-    @media (max-width: 780px) { .waitlist { grid-template-columns: 1fr; } }
-    .wl-form { display: flex; gap: 8px; flex-wrap: wrap; }
-    .wl-form input {
-      flex: 1;
-      min-width: 210px;
-      background: var(--bg);
-      border: 1px solid var(--border-strong);
-      border-radius: 4px;
-      padding: 11px 12px;
-      color: var(--fg);
-      font-family: var(--mono);
-      font-size: 13px;
-    }
-    .wl-form input:focus { outline: none; border-color: var(--green); }
-    .wl-status { font-family: var(--mono); font-size: 12px; margin-top: 10px; min-height: 18px; color: var(--green); }
-
-    footer {
-      padding: 28px 0 48px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--fg-muted);
-    }
-  </style>
+h1{font-size:clamp(44px,4.95vw,69px);letter-spacing:-.048em}
+h1 span,.accent,main p a,details a{color:var(--mint)}
+h2{font-size:clamp(32px,3.5vw,48px);max-width:800px}
+h3{font-size:23px;letter-spacing:-.03em}
+p{color:var(--muted);margin:15px 0 24px;max-width:64ch}
+small,footer,.note{font-size:13px;color:var(--muted)}
+button,.btn,input,select{border-radius:9px;padding:12px 17px;font:inherit;font-size:14px;color:inherit;border:1px solid #394341;background:#141919;max-width:100%}
+button,.btn,summary{font-weight:600;cursor:pointer}
+button:hover,.btn:hover{background:#222b28;color:white}
+.primary{background:var(--mint);color:#092116;border-color:transparent}
+.primary:hover{background:#b0ffd0;color:#091f15}
+:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+nav .btn{padding:8px 16px}
+section{padding:78px 0;border-bottom:1px solid var(--edge)}
+.hero,.split{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:6%}
+.hero{padding:66px 0 62px;border:none}
+.hero p{font-size:19px;max-width:480px;line-height:1.55;margin:24px 0 30px}
+.eyebrow,.tag,.tiny{font:500 12px/1.5 var(--mono);color:var(--mint);letter-spacing:.09em;text-transform:uppercase;margin-bottom:18px}
+.eyebrow:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);margin-right:10px;box-shadow:0 0 12px #69f5ac88}
+.actions{gap:12px;margin-bottom:14px}
+.actions .btn{padding:14px 20px;font-size:15px}
+.stage{position:relative;isolation:isolate;min-width:0}
+.stage:before{content:"";position:absolute;inset:-15% -7%;z-index:-1;background:linear-gradient(#84fdb619 1px,transparent 1px),linear-gradient(90deg,#84fdb619 1px,transparent 1px),radial-gradient(ellipse,#236948,transparent 73%);background-size:32px 32px,32px 32px,auto;mask-image:radial-gradient(ellipse,#000 43%,transparent 72%)}
+.panel{border:1px solid #35423e;border-radius:18px;background:linear-gradient(125deg,#19211f,#101515 55%);padding:28px;min-width:0}
+.stage .panel{box-shadow:0 28px 55px #0006,inset 0 1px #ffffff0a;padding:0;overflow:hidden}
+.tabs{gap:4px;border-bottom:1px solid var(--edge);padding:12px;background:#0c1111}
+.tabs button,.agents button{border:1px solid transparent;background:none;color:var(--muted);flex:1;padding:8px 5px}
+[aria-pressed=true],.tabs button:hover,.agents button:hover{color:var(--mint)!important;background:#83f5b510!important;border-color:#83f5b530!important}
+.run{padding:24px 28px}
+.tiny{font-size:11px;color:var(--muted);margin:0}
+.prompt{font:14px/1.65 var(--mono);display:flex;gap:12px;margin:12px 0 23px;min-height:3.3em}
+.prompt:before{content:"❯";color:var(--mint)}
+.receipt{padding:18px;border:1px solid #313e39;background:#090e0e;border-radius:12px}
+.receipt b{font:500 14px var(--mono)}
+.status{font:12px var(--mono);color:var(--mint)}
+.bars{display:flex;align-items:end;gap:4px;height:54px;margin:14px 0}
+.bars i{flex:1;border-radius:3px;background:linear-gradient(#80f2b1,#347951);animation:rise .35s ease-out both;transform-origin:bottom}
+@keyframes rise{from{transform:scaleY(.12)}}
+.run a,.textlink{display:inline-block;margin-top:19px;color:var(--mint);font-weight:600;font-size:14px}
+.agents{gap:8px;border-block:1px solid var(--edge);padding:22px 0}
+.agents button{font:600 17px "Space Grotesk",sans-serif;color:#d5dfdb;white-space:nowrap}
+.agents .tiny{margin-right:15px}
+#examples{padding-top:68px}
+.split>*{min-width:0}
+label{display:grid;gap:6px;color:#ccd5d1;font-size:14px;flex:1;min-width:110px}
+input,select{width:100%;background:#090e0e;font-size:16px}
+form .row{margin:16px 0;align-items:end}
+output{display:block;padding:16px;background:#08110e;color:var(--mint);font:14px/1.65 var(--mono);border-radius:10px;margin:18px 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto}
+form p,.panel p{font-size:14px}
+.grid,.prices{display:grid;grid-template-columns:repeat(3,1fr);gap:34px;margin-top:40px}
+.grid article{border-top:1px solid #394440;padding-top:20px}
+.grid p{margin-bottom:0}
+.big{font-size:36px}
+.prices{grid-template-columns:1fr 1fr}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 var(--mono);color:#d5ede1}
+details{padding:20px 0;border-bottom:1px solid var(--edge)}
+details p{max-width:80ch;margin-bottom:0}
+summary{font-size:18px}
+#faq h2{margin-bottom:24px}
+.end{text-align:center;background:radial-gradient(ellipse at bottom,#103325,transparent 70%)}
+.end h2{margin:0 auto 30px}
+.end a{display:inline-block}
+footer{padding:35px 0 48px}
+[hidden]{display:none!important}
+@media(max-width:930px){
+.hero,.split{grid-template-columns:1fr;gap:36px}
+.hero{padding:56px 0}
+.hero p{max-width:600px}
+h1{font-size:clamp(40px,7.8vw,62px)}
+.stage:before{inset:-10% -4%}
+.grid{gap:18px}
+.agents .tiny{width:100%}
+}
+@media(max-width:680px){
+nav{height:auto;padding:16px 0;gap:14px}
+.links{order:3;width:100%;gap:10px;justify-content:space-between;font-size:13px}
+.grid,.prices{grid-template-columns:1fr;gap:22px}
+section,#examples{padding:46px 0}
+.hero{padding:44px 0}
+.hero p{font-size:17px}
+.actions .btn{font-size:14px;padding:12px}
+.panel,.run{padding:18px}
+.receipt{padding:12px}
+.row{gap:10px}
+.tabs button{font-size:13px}
+.agents button{font-size:15px}
+.brand{font-size:22px}
+.prompt{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.bars i{animation:none}}
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <nav>
-      <a class="brand" href="/">
-        <svg width="28" height="21" viewBox="0 0 260 196" fill="none" aria-hidden="true">
-          <polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/>
-          <polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/>
-          <polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/>
-        </svg>
-        <span>slingrun</span>
-        <span style="color:var(--fg-muted);font-family:var(--mono);font-size:12px;font-weight:400;letter-spacing:0;">v0.6</span>
-      </a>
-      <div class="nav-links">
-        <a href="/recipes">recipes</a>
-        <a href="/app">my automations</a>
-        <a href="/guides">guides</a>
-        <a href="/vs/alternatives">compare</a>
-        <a href="#cloud">cloud</a>
-        <a class="pill" href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">github ↗</a>
-      </div>
-    </nav>
-
-    <div class="hero">
-      <div class="kicker">SLINGRUN CLOUD / TYPESCRIPT WORKFLOWS</div>
-      <h1>Close your laptop.<br /><span class="dim">Keep your scripts on schedule.</span></h1>
-      <p class="sub">Turn a TypeScript task into a scheduled job. Start with a daily report, give a client a copy or get an alert when a page changes.</p>
-      <div class="paths">
-        <a href="/guides/run-typescript-on-a-schedule"><strong>01 / SCHEDULE →</strong><span>Run a daily report at 08:00 UTC and check the result in your browser.</span></a>
-        <a href="/guides/share-a-script-with-a-client"><strong>02 / SHARE →</strong><span>Send a project estimate your client can adjust without editing code.</span></a>
-        <a href="/guides/website-change-alerts"><strong>03 / MONITOR →</strong><span>Watch one line on a page and send changes to Slack or Discord.</span></a>
-      </div>
-      <div class="cta-row">
-        <a class="btn" href="/app">Start a daily report →</a>
-        <a class="btn ghost" href="/recipes">Browse recipes</a>
-      </div>
-      <h2>Try a website check</h2>
-      <p class="sub">Test a public page you have permission to read. Omit private data and query strings. Testing reads the page once. Running the copied command with <code>--deploy</code> starts a Cloud schedule.</p>
-      <div class="cta-row">
-        <button class="cmd-box" id="copy-cmd" type="button" title="Copy command">
-          <span class="prompt">$</span>
-          <span id="cmd-text">npx slingrun watch https://slingrun.com --selector '#cloud h3' --every weekly --deploy</span>
-          <span class="copy-tag" id="copy-label">COPY</span>
-        </button>
-        <a class="btn ghost" href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">Read Source</a>
-      </div>
-
-      <div class="terminal">
-        <div class="term-bar">
-          <div class="tabs" role="tablist">
-            <button class="tab active" data-tab="price" type="button">price-watch.ts</button>
-            <button class="tab" data-tab="uptime" type="button">uptime-alert.ts</button>
-            <button class="tab" data-tab="hn" type="button">hn-digest.ts</button>
-            <button class="tab" data-tab="lead" type="button">lead-intake.ts</button>
-          </div>
-          <span style="font-size:11px;color:var(--fg-muted);">live sandbox · 0 AI tokens</span>
-        </div>
-        <form class="watch-bar" id="watch-form">
-          <span class="prompt" style="font-size:12px;">watch</span>
-          <input class="watch-input watch-url" id="watch-url" type="url" aria-label="Public page URL" value="https://slingrun.com" placeholder="https://competitor.com/pricing" required />
-          <input class="watch-input watch-sel" id="watch-sel" type="text" aria-label="CSS selector" value="title" placeholder="CSS selector (h1, .price)" required />
-          <button class="term-run" id="simulate-btn" type="submit">▶ TEST LIVE</button>
-        </form>
-        <div class="presets">
-          <span>try:</span>
-          <button class="preset-btn" type="button" data-url="https://slingrun.com" data-sel="#cloud h3">Free plan price</button>
-          <button class="preset-btn" type="button" data-url="https://slingrun.com/recipes" data-sel="title">Recipe catalog title</button>
-          <button class="preset-btn" type="button" data-url="https://slingrun.com" data-sel="h1">slingrun.com (h1)</button>
-        </div>
-        <pre class="term-body" id="live-output" style="display:none;min-height:0;border-bottom:1px solid var(--border);background:#09090b;padding:12px 18px;"></pre>
-        <pre class="term-body" id="term-output"></pre>
-      </div>
-    </div>
-
-    <div class="metrics">
-      <div class="metric">
-        <div class="val">~89ms</div>
-        <div class="lbl">isolated cold run</div>
-      </div>
-      <div class="metric">
-        <div class="val">0 deps</div>
-        <div class="lbl">runtime footprint</div>
-      </div>
-      <div class="metric">
-        <div class="val">$0.000</div>
-        <div class="lbl">LLM tokens per run</div>
-      </div>
-      <div class="metric">
-        <div class="val">1 file</div>
-        <div class="lbl">cron + webhook + mcp</div>
-      </div>
-    </div>
-
-    <section id="primitives">
-      <div class="sec-head">// batteries included</div>
-      <h2>Everything coding agents get stuck hosting.</h2>
-      <div class="grid-3">
-        <div class="cell">
-          <div class="cell-tag">ctx.state</div>
-          <h3>Persistent KV State</h3>
-          <p>Diff scrapes, store cursors, and remember previous runs without provisioning Postgres or Redis. Dry-runs use an in-memory read-your-writes overlay.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag">ctx.browser</div>
-          <h3>Deterministic Scraping</h3>
-          <p>Extract CSS selectors via headless Chromium or fast fetch-lite fallback with SSRF blocking and strict byte caps built in.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag">POST /mcp · stdio</div>
-          <h3>Instant MCP Tools</h3>
-          <p>Every workflow auto-generates JSON Schema for input &amp; output and mounts as a typed MCP tool for Claude Code, Cursor, and Antigravity.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag">trigger.cron</div>
-          <h3>Zero-Ops Schedules</h3>
-          <p>Declare a 5-field cron expression inline. Validated at discovery, executed with hard timeouts, and logged with structured effects.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag">ctx.notify · ctx.secrets</div>
-          <h3>Instant Slack &amp; Discord Pings</h3>
-          <p>Ping your phone on Slack or Discord the second a competitor price moves or an API flips down—with scoped secrets that never leak via <code>process.env</code>.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag">Fair Source (FSL-1.1)</div>
-          <h3>Self-Host or Slingrun Cloud</h3>
-          <p>Free to use, modify, and self-host on Node 22.15+ (converts to Apache 2.0 after 2 years), or deploy to Slingrun Cloud when you want uptime without ops.</p>
-        </div>
-      </div>
-    </section>
-
-    <section id="compare">
-      <div class="sec-head">// why slingrun</div>
-      <h2>Not a web-app host. Not raw compute. Fractional servers for background code.</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Platform</th>
-            <th>Built For</th>
-            <th>The Monday 9am Scraper + MCP Test</th>
-            <th>MCP Tool Exposure</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td class="mono">Cloud Functions</td>
-            <td>Raw serverless compute</td>
-            <td>IAM roles, cloud schedulers, external DB, email relay, headless container</td>
-            <td>Manual</td>
-          </tr>
-          <tr>
-            <td class="mono">Frontend Hosts</td>
-            <td>Full web apps &amp; frontends</td>
-            <td>Requires full repo/app, external KV, external browser, bundle caps</td>
-            <td>Manual</td>
-          </tr>
-          <tr>
-            <td class="mono">Visual Workflow Builders</td>
-            <td>Drag-and-drop GUI ops</td>
-            <td>Visual node graphs — awkward for Git, diffs &amp; coding agents</td>
-            <td>Add-on</td>
-          </tr>
-          <tr>
-            <td class="mono">Running an LLM Agent</td>
-            <td>Open-ended reasoning</td>
-            <td>Slow (10–30s), burns tokens every run, non-deterministic</td>
-            <td>N/A</td>
-          </tr>
-          <tr class="highlight">
-            <td class="mono c-green">slingrun</td>
-            <td class="c-white">Automations, micro-backends &amp; agent tools</td>
-            <td class="c-white">1 TypeScript file — Cron, KV, Browser &amp; Email built in</td>
-            <td class="c-green">Automatic (stdio + HTTP)</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div class="grid-3" style="grid-template-columns:1fr 1fr;margin-top:18px;">
-        <div class="cell">
-          <div class="cell-tag">// USE SLINGRUN FOR</div>
-          <h3>Orphan scripts, micro-backends &amp; MCP tools</h3>
-          <p>Price/HN monitors, scheduled reports, webhook lead intake for personal tools, and zero-hallucination MCP tools deployed straight from Cursor or Claude Code.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag" style="color:var(--amber);">// DON'T USE SLINGRUN FOR</div>
-          <h3>Full web apps or heavy ML/video jobs</h3>
-          <p>Keep Next.js/React frontends on frontend hosts, high-scale corporate microservices on traditional cloud providers, and GPU jobs on dedicated ML clouds. We stay ruthlessly focused on deterministic workflows.</p>
-        </div>
-      </div>
-    </section>
-
-    <section id="cloud" style="border-bottom:none;">
-      <div class="sec-head">// pricing · no credit card to start</div>
-      <h2>Start with five free workflows.</h2>
-      <div class="grid-3" style="grid-template-columns:1fr 1fr;margin-bottom:24px;">
-        <div class="cell">
-          <div class="cell-tag">FREE · LIVE NOW</div>
-          <h3 style="font-size:22px;font-family:var(--mono);margin-bottom:10px;">$0 <span style="font-size:12px;color:var(--fg-muted);font-weight:400;">/ forever · no card</span></h3>
-          <p>Up to 5 active watchers/workflows on Slingrun Cloud via <code>npx slingrun watch ... --deploy</code>, persistent KV state, scoped secrets, Slack/Discord alerts, and remote MCP endpoint. Or self-host unlimited on your own VPS.</p>
-        </div>
-        <div class="cell">
-          <div class="cell-tag" style="color:var(--amber);">PRO · BETA WAITLIST</div>
-          <h3 style="font-size:22px;font-family:var(--mono);margin-bottom:10px;">$19 <span style="font-size:12px;color:var(--fg-muted);font-weight:400;">/ mo</span></h3>
-          <p>Unlimited workflows, managed Playwright Chromium fleet for JS-heavy sites, verified transactional email delivery, higher cron frequency, and longer run log retention.</p>
-        </div>
-      </div>
-
-      <div class="waitlist">
-        <div>
-          <div class="sec-head" style="margin-bottom:8px;">// slingrun pro (beta)</div>
-          <h2 style="margin-bottom:10px;font-size:22px;">Want Pro limits or managed Playwright?</h2>
-          <p style="margin:0;font-size:14px;line-height:1.55;color:var(--fg-dim);">
-            Drop your email to join the Pro beta. We onboard early teams personally and help you ship your first production watchers.
-          </p>
-        </div>
-        <div>
-          <form class="wl-form" id="wl-form">
-            <input type="email" id="wl-email" placeholder="you@company.dev" required />
-            <button class="btn" type="submit">Join Beta</button>
-          </form>
-          <div class="wl-status" id="wl-status"></div>
-        </div>
-      </div>
-    </section>
-
-    <footer>
-      <span>slingrun.com · Fair Source (FSL-1.1-ALv2) · zero runtime dependencies</span>
-      <span>
-        <a href="/recipes">recipes</a> ·
-        <a href="/guides">guides</a> ·
-        <a href="/vs/alternatives">compare</a> ·
-        <a href="/terms">terms</a> ·
-        <a href="/privacy">privacy</a> ·
-        <a href="/llms.txt">agent guide</a> ·
-        <a href="/aup">acceptable use</a> ·
-        <a href="https://github.com/hectorjassog/slingrun" target="_blank" rel="noreferrer">github</a>
-      </span>
-    </footer>
+<nav aria-label="Main">
+  <a class="brand" href="/"><svg aria-hidden="true" width="31" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 196" fill="none">
+  <polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/>
+  <polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/>
+  <polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/>
+</svg>
+slingrun</a>
+  <div class="links"><a href="#product">Product</a><a href="#examples">Examples</a><a href="#cloud">Pricing</a><a href="/guides">Docs</a></div>
+  <a class="btn" href="/app">Sign in ↗</a>
+</nav>
+<main>
+<section class="hero">
+  <div>
+    <div class="eyebrow">TypeScript automation</div>
+    <h1>Your AI wrote<br>the script.<br><span>Slingrun keeps<br>it running.</span></h1>
+    <p>Run TypeScript on a schedule, monitor websites, and give clients their own copy of a tool. Keep your laptop closed.</p>
+    <div class="actions"><a class="btn primary" href="#examples">Start for free →</a><a class="btn" href="#demo" id="play">▷ &nbsp;See it in action</a></div>
+    <small>5 free workflows &nbsp;·&nbsp; No credit card &nbsp;·&nbsp; No server to manage</small>
   </div>
-
-  <script>
-    const TABS = {
-      price: {
-        cmd: "npx slingrun watch https://slingrun.com --selector '#cloud h3' --every weekly --deploy",
-        code: `<span class="c-dim">// Competitor pricing watcher — checks every Monday, pings Slack ONLY on change</span>
-<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
-
-<span class="c-amber">export default</span> defineWorkflow({
-  id: <span class="c-green">"price-watch"</span>,
-  trigger: { cron: <span class="c-green">"0 9 * * 1"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
-  input: s.object({ url: s.string().url(), selector: s.string().default(<span class="c-green">"#cloud h3"</span>) }),
-  <span class="c-amber">async</span> run({ input, state, secrets, browser, notify }) {
-    <span class="c-amber">const</span> { text, status } = <span class="c-amber">await</span> browser.text(input.url, input.selector);
-    if (!text || status &gt;= 400) throw new Error("No valid price found");
-    <span class="c-amber">const</span> prev = <span class="c-amber">await</span> state.get&lt;string&gt;(input.url);
-    <span class="c-amber">await</span> state.set(input.url, text);
-    <span class="c-amber">if</span> (prev &amp;&amp; prev !== text) {
-      <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`Price moved: \${prev} -&gt; \${text}\`</span>);
-    }
-    <span class="c-amber">return</span> { prev, current: text, changed: prev !== null &amp;&amp; prev !== text };
+  <div class="stage" id="demo">
+    <div class="panel">
+      <div class="tabs" id="scenes" role="group" aria-label="Interactive examples">
+        <button data-kind="schedule" aria-pressed="true">Schedule</button>
+        <button data-kind="share" aria-pressed="false">Share</button>
+        <button data-kind="monitor" aria-pressed="false">Monitor</button>
+      </div>
+      <div class="run" aria-live="polite">
+        <div class="tiny">Interactive example · simulated runs</div>
+        <div class="prompt" id="prompt"></div>
+        <div class="receipt">
+          <div class="row"><b id="file"></b><span class="status" id="state"></span></div>
+          <div class="bars" aria-hidden="true"></div>
+          <div class="row"><small id="result"></small><small id="next"></small></div>
+        </div>
+        <a href="#examples" id="try"></a>
+      </div>
+    </div>
+  </div>
+</section>
+<div class="agents" role="group" aria-label="Setup instructions">
+  <span class="tiny">Use Slingrun with</span>
+  <button>Codex</button><button>Claude Code</button><button>Antigravity</button><button>Cursor</button><button>Terminal</button>
+</div>
+<section id="examples" class="split">
+  <div>
+    <div class="tag">Try an example</div>
+    <h2 id="example-title">Schedule a daily report</h2>
+    <p id="description"></p>
+    <a class="textlink" id="guide">Read the guide ↗</a>
+  </div>
+  <div class="panel">
+    <div class="tabs" id="choices" role="group" aria-label="Customize an example"></div>
+    <form id="starter">
+      <div id="schedule" class="row">
+        <label>Report name<input name="report" value="Orders" required maxlength="60"></label>
+        <label>Daily run (UTC)<select name="hour"></select></label>
+      </div>
+      <div id="share" class="row" hidden>
+        <label>Hours<input name="hours" type="number" value="16" min="0.01" max="1000000" step=".01" required></label>
+        <label>Hourly rate<input name="hourlyRate" type="number" value="75" min="0.01" max="1000000" step=".01" required></label>
+        <label>Deposit %<input name="depositPercent" type="number" value="25" min="0.01" max="100" step=".01" required></label>
+      </div>
+      <div id="monitor" hidden>
+        <div class="row" id="watch-form">
+          <label>Public page<input type="url" name="url" value="https://slingrun.com" maxlength="500" required></label>
+          <label>CSS selector<input name="selector" value="#cloud h3" maxlength="120" required></label>
+        </div>
+        <p>Only test public pages you have permission to read. Omit private data and query strings. A live test reads the page once.</p>
+        <button type="button" id="test">Test live</button>
+        <details id="cli-watch" hidden>
+          <summary>Deploy from the terminal</summary>
+          <p>This command creates an hourly Cloud schedule. Your CLI account may differ from your browser account.</p>
+          <pre id="watch-command"></pre><button type="button" data-copy="watch-command">Copy command</button>
+          <small role="status" id="watch-copy-status"></small>
+        </details>
+      </div>
+      <output id="preview" aria-live="polite"></output>
+      <button class="primary" id="save">Continue free →</button>
+      <p class="note">Review after sign-in. Nothing is deployed or published here.</p>
+    </form>
+  </div>
+</section>
+<section id="product">
+  <div class="tag">How it works</div><h2>One file, from editor to cloud.</h2>
+  <div class="grid">
+    <article><div class="tag">01 / Write</div><h3>Start with TypeScript</h3><p>Use your coding agent or adapt a <a href="/recipes">working recipe</a>. Define the inputs and schedule alongside your code.</p></article>
+    <article><div class="tag">02 / Deploy</div><h3>Pick a schedule</h3><p>Deploy from your terminal or save a starter in your browser. Slingrun Cloud handles the server.</p></article>
+    <article><div class="tag">03 / Run</div><h3>Check the result</h3><p>Run on demand, inspect recent runs, adjust the schedule or pause it from <a href="/app">My automations</a>.</p></article>
+  </div>
+</section>
+<section class="split">
+  <div><div class="tag">Client handoff</div><h2>Send a working tool with a link.</h2>
+  <p>Give a client a project estimator they can adjust in their browser. They can activate an independent copy with their own settings.</p>
+  <small>Anyone with the link can read the source, defaults and any sample. Keep private data and credentials out.</small></div>
+  <div class="panel"><div class="row"><h3>Project estimate</h3><span class="status">Client preview</span></div>
+    <p>16 hours × 75 per hour</p><div class="big">1,200</div><p>300 deposit &nbsp;·&nbsp; 900 due on completion</p>
+    <a class="textlink" href="#examples" id="estimate">Customize this estimate →</a>
+  </div>
+</section>
+<section id="setup" class="split">
+  <div><div class="tag">Agent setup</div><h2>Start in your editor.</h2>
+    <p id="instructions"></p><a class="textlink" href="https://github.com/hectorjassog/slingrun#use-with-codex">Repository and setup guide ↗</a>
+  </div>
+  <div class="panel">
+    <label>Choose your tool<select id="tool"></select></label>
+    <pre id="command"></pre><button data-copy="command">Copy setup</button>
+    <div id="ask"><p id="request"></p><button data-copy="request">Copy prompt</button></div>
+    <small role="status" id="copied"></small>
+  </div>
+</section>
+<section>
+  <div class="tag">For developers</div><h2>What comes with a workflow?</h2>
+  <div class="grid">
+    <article><h3>Schedules &amp; triggers</h3><p>Use UTC cron schedules, authenticated webhooks and typed MCP tools. Scheduled TypeScript runs need no LLM.</p></article>
+    <article><h3>State &amp; alerts</h3><p>Remember previous values in persistent storage. Configure scoped secrets for Slack or Discord notifications.</p></article>
+    <article><h3>Cloud or self-hosted</h3><p>Run short tasks on Slingrun Cloud or <a href="https://github.com/hectorjassog/slingrun">host your own</a> with Node.js 22.15+. Zero runtime dependencies.</p></article>
+  </div>
+  <a class="textlink" href="/vs/alternatives">Compare hosting options →</a>
+</section>
+<section id="cloud">
+  <div class="tag">Pricing</div><h2>Start with five free workflows.</h2>
+  <div class="prices">
+    <div class="panel"><div class="tag">Free</div><h3>$0 / forever · no card</h3><p>Five active Cloud workflows with scheduling, state, scoped secrets and MCP access.</p><a class="textlink" href="#examples">Start for free →</a></div>
+    <div class="panel"><div class="tag">Pro · Beta waitlist</div><h3>$19 / mo</h3><p>Planned for higher limits, managed Chromium and longer log retention.</p>
+      <form id="wl-form"><div class="row"><label>Email<input type="email" name="email" required placeholder="you@company.com"></label><button>Join waitlist</button></div><small role="status" id="wl-status"></small></form>
+    </div>
+  </div>
+</section>
+<section id="faq">
+  <h2>Common questions</h2>
+  <details><summary>Can I close my laptop?</summary><p>Yes. Once deployed to Slingrun Cloud, your workflow runs there. Local tests and self-hosted tasks need their own machine running.</p></details>
+  <details><summary>What can I run?</summary><p>Short TypeScript jobs such as reports, website checks and webhook handlers. Use a dedicated host for long-running services, frontends or GPU jobs. Only monitor authorized pages.</p></details>
+  <details><summary>What can clients see?</summary><p>Shared source and defaults are public to anyone with the link. A recipient controls their own copy. Revoking a link leaves existing copies in place.</p></details>
+  <details><summary>How do I keep credentials private?</summary><p>Use scoped workflow secrets. Keep credentials out of code, inputs, samples and logs. Review the source before sharing.</p></details>
+  <details><summary>What happens at the free limit?</summary><p>Delete an unused workflow to free a slot. You can also update an existing workflow or self-host.</p></details>
+</section>
+<section class="end"><h2>What should run tomorrow?</h2><a class="btn primary" href="#examples">Try your first workflow →</a></section>
+</main>
+<footer><a class="brand" href="/">slingrun</a><div class="row"><a href="/recipes">Recipes</a><a href="/llms.txt">Agent guide</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/aup">Acceptable use</a><a href="https://github.com/hectorjassog/slingrun">GitHub ↗</a></div></footer>
+<script>
+const $ = id => document.getElementById(id);
+const form = $("starter");
+const examples = {
+  schedule: {
+    title:"Schedule a daily report", guide:"/guides/run-typescript-on-a-schedule",
+    description:"Calculate yesterday’s UTC date range for a daily export. This starter returns the dates only. Connect your own data in TypeScript later.",
+    prompt:"Prepare yesterday’s reporting window every morning at 8 UTC.", file:"daily-window.ts",
+    state:"✓ Scheduled", result:"Last run succeeded", next:"Next · 08:00 UTC", action:"Schedule my first script"
   },
-});`
-      },
-      uptime: {
-        cmd: "npx slingrun watch https://slingrun.com/health --every 5m --deploy",
-        code: `<span class="c-dim">// Zero-ops uptime monitor — runs every 5 min, alerts ONLY when UP &lt;-&gt; DOWN flips</span>
-<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
-
-<span class="c-amber">export default</span> defineWorkflow({
-  id: <span class="c-green">"uptime-alert"</span>,
-  trigger: { cron: <span class="c-green">"*/5 * * * *"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
-  input: s.object({ url: s.string().url() }),
-  <span class="c-amber">async</span> run({ input, state, secrets, http, notify }) {
-    <span class="c-amber">const</span> res = <span class="c-amber">await</span> http.fetch(input.url).catch(() =&gt; ({ ok: <span class="c-white">false</span>, status: <span class="c-white">0</span> }));
-    <span class="c-amber">const</span> prevOk = <span class="c-amber">await</span> state.get&lt;boolean&gt;(input.url);
-    <span class="c-amber">await</span> state.set(input.url, res.ok);
-    <span class="c-amber">if</span> (prevOk !== <span class="c-white">null</span> &amp;&amp; prevOk !== res.ok) {
-      <span class="c-amber">await</span> notify.discord(<span class="c-amber">await</span> secrets.get(<span class="c-green">"DISCORD_WEBHOOK_URL"</span>), <span class="c-green">\`\${input.url}: \${res.ok ? "UP" : "DOWN"}\`</span>);
-    }
-    <span class="c-amber">return</span> { url: input.url, ok: res.ok, status: res.status };
+  share: {
+    title:"Build a client estimate", guide:"/guides/share-a-script-with-a-client",
+    description:"Set the hours, rate and deposit. Check the math, then create a manual calculator. You choose whether to publish a link.",
+    prompt:"Turn my quote calculator into a link my client can use.", file:"project-quote.ts",
+    state:"✓ Copy activated", result:"16 hours × 75", next:"Total · 1,200", action:"Try a shared tool"
   },
-});`
-      },
-      hn: {
-        cmd: "npx slingrun init hn-radar --template hn-digest",
-        code: `<span class="c-dim">// Hacker News keyword radar — deduplicates seen stories in KV state</span>
-<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
-
-<span class="c-amber">export default</span> defineWorkflow({
-  id: <span class="c-green">"hn-digest"</span>,
-  trigger: { cron: <span class="c-green">"0 9 * * *"</span>, webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
-  input: s.object({ query: s.string(), minPoints: s.number().default(<span class="c-white">20</span>) }),
-  <span class="c-amber">async</span> run({ input, state, secrets, http, notify }) {
-    <span class="c-amber">const</span> res = <span class="c-amber">await</span> http.fetch(<span class="c-green">\`https://hn.algolia.com/api/v1/search_by_date?tags=story&amp;query=\${input.query}\`</span>);
-    <span class="c-amber">const</span> seen = <span class="c-amber">new</span> Set((<span class="c-amber">await</span> state.get&lt;string[]&gt;(input.query)) ?? []);
-    <span class="c-amber">const</span> fresh = res.json().hits.filter((h) =&gt; h.points &gt;= input.minPoints &amp;&amp; !seen.has(h.objectID));
-    fresh.forEach((h) =&gt; seen.add(h.objectID));
-    <span class="c-amber">await</span> state.set(input.query, [...seen].slice(-<span class="c-white">200</span>));
-    <span class="c-amber">if</span> (fresh.length) <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`\${fresh.length} new HN matches\`</span>);
-    <span class="c-amber">return</span> { newCount: fresh.length };
-  },
-});`
-      },
-      lead: {
-        cmd: "npx slingrun init leads --template lead-intake",
-        code: `<span class="c-dim">// Micro-backend for a vibe-coded landing page — 0 servers to maintain</span>
-<span class="c-amber">import</span> { defineWorkflow, s } <span class="c-amber">from</span> <span class="c-green">"slingrun"</span>;
-
-<span class="c-amber">export default</span> defineWorkflow({
-  id: <span class="c-green">"lead-intake"</span>,
-  trigger: { webhook: <span class="c-white">true</span>, mcp: <span class="c-white">true</span> },
-  input: s.object({ email: s.string().min(<span class="c-white">5</span>), source: s.string().default(<span class="c-green">"landing"</span>) }),
-  <span class="c-amber">async</span> run({ input, state, secrets, notify }) {
-    <span class="c-amber">const</span> key = <span class="c-green">\`lead:\${input.email.toLowerCase()}\`</span>;
-    <span class="c-amber">if</span> (<span class="c-amber">await</span> state.get(key)) <span class="c-amber">return</span> { accepted: <span class="c-white">true</span>, duplicate: <span class="c-white">true</span> };
-    <span class="c-amber">await</span> state.set(key, <span class="c-amber">new</span> Date().toISOString());
-    <span class="c-amber">await</span> notify.slack(<span class="c-amber">await</span> secrets.get(<span class="c-green">"SLACK_WEBHOOK_URL"</span>), <span class="c-green">\`New lead: \${input.email}\`</span>);
-    <span class="c-amber">return</span> { accepted: <span class="c-white">true</span>, duplicate: <span class="c-white">false</span> };
-  },
-});`
-      }
-    };
-
-    const out = document.getElementById("term-output");
-    const liveOut = document.getElementById("live-output");
-    const cmdText = document.getElementById("cmd-text");
-    const watchUrlEl = document.getElementById("watch-url");
-    const watchSelEl = document.getElementById("watch-sel");
-    const tabs = document.querySelectorAll(".tab");
-    let currentTab = "price";
-    let currentCmd = TABS.price.cmd;
-
-    let watchRequest = 0;
-    const copyCommand = document.getElementById("copy-cmd");
-    function renderTab(name) {
-      watchRequest++;
-      copyCommand.disabled = false;
-      currentTab = name;
-      currentCmd = TABS[name].cmd;
-      tabs.forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
-      out.innerHTML = TABS[name].code;
-      cmdText.textContent = currentCmd;
-    }
-
-    tabs.forEach((t) => t.addEventListener("click", () => renderTab(t.dataset.tab)));
-    renderTab("price");
-
-    async function runLiveWatch(targetUrl, selector) {
-      const request = ++watchRequest;
-      currentCmd = "";
-      copyCommand.disabled = true;
-      cmdText.textContent = "Verifying selector…";
-      liveOut.style.display = "block";
-      liveOut.style.color = "#d4d4d8";
-      liveOut.textContent = "$ slingrun watch " + targetUrl + " --selector " + selector + "  (running live on slingrun.com...)";
-      const t0 = performance.now();
-      try {
-        const res = await fetch("/v1/demo/watch", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ url: targetUrl, selector }),
-        });
-        const data = await res.json();
-        if (request !== watchRequest) return;
-        const rtt = Math.round(performance.now() - t0);
-        if (data.ok) {
-          copyCommand.disabled = false;
-          currentCmd = data.command;
-          cmdText.textContent = currentCmd;
-          liveOut.style.color = "#4ade80";
-          liveOut.textContent =
-            "✓ extracted in " + data.durationMs + "ms (round-trip " + rtt + "ms · engine: " + data.engine + " · AI tokens: 0)\n" +
-            "  value:  " + JSON.stringify(data.extracted) + "\n" +
-            "  deploy: " + data.command;
-        } else {
-          cmdText.textContent = "Fix the URL or selector and try again";
-          liveOut.style.color = "#f59e0b";
-          liveOut.textContent = "! " + (data.error || "No match found") + " (" + (data.durationMs || rtt) + "ms)";
-        }
-      } catch (err) {
-        if (request !== watchRequest) return;
-        cmdText.textContent = "Verification failed. Try again";
-        liveOut.style.color = "#f59e0b";
-        liveOut.textContent = "live runner unreachable: " + String(err);
-      }
-    }
-
-    document.getElementById("watch-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      runLiveWatch(watchUrlEl.value.trim(), watchSelEl.value.trim());
-    });
-
-    document.querySelectorAll(".preset-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        watchUrlEl.value = btn.dataset.url;
-        watchSelEl.value = btn.dataset.sel;
-        runLiveWatch(btn.dataset.url, btn.dataset.sel);
-      });
-    });
-
-    document.getElementById("copy-cmd").addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(currentCmd);
-        const lbl = document.getElementById("copy-label");
-        lbl.textContent = "COPIED";
-        setTimeout(() => { lbl.textContent = "COPY"; }, 1600);
-      } catch {}
-    });
-
-    document.getElementById("wl-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = document.getElementById("wl-email").value.trim();
-      const status = document.getElementById("wl-status");
-      status.textContent = "submitting...";
-      try {
-        const res = await fetch("/v1/waitlist", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ email }),
-        });
-        if (res.ok) {
-          status.style.color = "var(--green)";
-          status.textContent = "✓ registered for Slingrun Cloud beta.";
-          document.getElementById("wl-email").value = "";
-        } else {
-          const err = await res.json().catch(() => ({}));
-          status.style.color = "var(--amber)";
-          status.textContent = "could not register (" + (err.error || "HTTP " + res.status) + ") — star github.com/hectorjassog/slingrun instead.";
-        }
-      } catch {
-        status.style.color = "var(--amber)";
-        status.textContent = "waitlist API offline — follow github.com/hectorjassog/slingrun for beta invites.";
-      }
-    });
-  </script>
+  monitor: {
+    title:"Watch a page for changes", guide:"/guides/website-change-alerts",
+    description:"Read the first 512 characters of a selected element every hour. Check changes in your runs. Slack or Discord alerts require a separate webhook secret.",
+    prompt:"Watch this price hourly and alert me on Slack when it changes.", file:"title-change.ts",
+    state:"✓ Slack alert sent", result:"Price · $29 → $19", next:"Next · in 1 hour", action:"Monitor a website"
+  }
+};
+async function post(url, body) {
+  const response = await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),keepalive:true});
+  const data = await response.json();
+  if (!response.ok || data.ok === false) throw Error(data.error || "Please try again.");
+  return data;
+}
+function count(stage) {
+  try {
+    const key = "sr.count." + stage;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key,"1");
+    post("/v1/demo/event",{stage}).catch(()=>{});
+  } catch {}
+}
+count("visit");
+let kind, verified;
+$("choices").replaceChildren(...Array.from($("scenes").children, b=>b.cloneNode(true)));
+for(let hour=0;hour<24;hour++) form.elements.hour.add(new Option(String(hour).padStart(2,"0")+":00", hour, false, hour===8));
+function settings() {
+  const draft = {kind};
+  for(const input of $(kind).querySelectorAll("input,select"))
+    draft[input.name] = input.type === "number" || input.name === "hour" ? Number(input.value) : input.value.trim();
+  return draft;
+}
+function preview() {
+  const data = settings();
+  $("save").disabled = !form.checkValidity();
+  if ($("save").disabled) return $("preview").textContent = "Complete the fields above to see the preview.";
+  if(kind==="schedule") {
+    const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
+    $("preview").textContent = (data.report || "Report") + " · " + yesterday + " UTC\nRuns daily at " + String(data.hour).padStart(2,"0") + ":00 UTC";
+    $("save").disabled = !data.report;
+  } else if(kind==="share") {
+    const cents = Math.round(data.hours*data.hourlyRate*100);
+    const deposit = Math.round(cents*data.depositPercent/100);
+    $("preview").textContent = "Total " + (cents/100).toFixed(2) + "\nDeposit " + (deposit/100).toFixed(2) + " · Balance " + ((cents-deposit)/100).toFixed(2);
+  } else {
+    $("save").disabled = !verified;
+    $("preview").textContent = verified || "Test your selector before scheduling.";
+  }
+}
+let replay;
+function choose(value) {
+  clearTimeout(replay);
+  kind = value;
+  const item = examples[kind];
+  for (const id of Object.keys(examples)) {
+    $(id).hidden = id !== kind;
+    for (const input of $(id).querySelectorAll("input,select")) input.disabled = id !== kind;
+  }
+  for(const button of document.querySelectorAll("[data-kind]")) button.setAttribute("aria-pressed",String(button.dataset.kind===kind));
+  for(const id of ["prompt","file","state","result","next","description"]) $(id).textContent=item[id];
+  $("example-title").textContent=item.title;
+  $("try").textContent=item.action+" →";
+  $("guide").href=item.guide;
+  document.querySelector(".bars").replaceChildren(...Array.from({length:42},(_,i)=>{
+    const bar=document.createElement("i");
+    bar.style.height=(kind==="monitor" ? (i<28?90:55) : 24+((i*37+(kind==="share"?i*i:7))%73))+"%";
+    bar.style.animationDelay=i*12+"ms";
+    return bar;
+  }));
+  preview();
+}
+function route(){
+  if(location.hash==="#watch-form") choose("monitor");
+  if(location.hash==="#examples" || location.hash==="#demo") count("preview");
+}
+for(const button of document.querySelectorAll("[data-kind]")) button.onclick=()=>{choose(button.dataset.kind); count("preview")};
+$("estimate").onclick=()=>choose("share");
+$("play").onclick=()=>{
+  choose(kind);
+  count("preview");
+  $("scenes").querySelector('[aria-pressed=true]').focus();
+  $("result").textContent="Checking inputs…";
+  $("state").textContent="Running example";
+  $("next").textContent="";
+  replay=setTimeout(()=>{
+    $("result").textContent=examples[kind].result;
+    $("state").textContent=examples[kind].state;
+    $("next").textContent=examples[kind].next;
+  },1100);
+};
+form.oninput=()=>{
+  if(kind==="monitor") {
+    verified=null;
+    $("cli-watch").hidden=true;
+    $("watch-copy-status").textContent="";
+  }
+  preview(); count("preview");
+};
+$("test").onclick=async()=>{
+  if(!form.reportValidity()) return;
+  const data=settings();
+  verified=null;
+  $("cli-watch").hidden=true;
+  $("save").disabled=true;
+  $("test").disabled=true;
+  $("preview").textContent="Reading the page…";
+  try {
+    const result=await post("/v1/demo/watch", data);
+    if(JSON.stringify(settings())!==JSON.stringify(data)) return;
+    $("watch-command").textContent=result.command;
+    $("cli-watch").hidden=!result.command;
+    verified="Current text · "+result.extracted.slice(0,512);
+    preview();
+    count("preview");
+  } catch(error){ if(kind==="monitor") $("preview").textContent=error.message; }
+  finally { $("test").disabled=false; }
+};
+form.onsubmit=e=>{
+  e.preventDefault();
+  if($("save").disabled) return;
+  try {
+    sessionStorage.setItem("sr.draft",JSON.stringify(settings()));
+    count("preview"); count("continue");
+    location.assign("/app?starter="+kind);
+  } catch { $("preview").textContent="Allow tab storage to keep your draft through sign-in."; }
+};
+function restore(){
+  let data;
+  try{data=JSON.parse(sessionStorage.getItem("sr.draft"))}catch{}
+  const value = Object.hasOwn(examples,data?.kind) ? data.kind : "schedule";
+  if(data) for(const input of $(value).querySelectorAll("input,select")) if(data[input.name]!=null) input.value=data[input.name];
+  choose(value); route();
+}
+restore();
+window.addEventListener("hashchange",route);
+const checkout="git clone --branch codex/directory-mcp https://github.com/hectorjassog/slingrun.git && cd slingrun &&\n";
+const build=checkout+"npm ci && npm run build &&\n";
+const tools={
+  Codex:build+'codex plugin marketplace add "$PWD" &&\ncodex plugin add slingrun@slingrun-local',
+  "Claude Code":build+'claude plugin marketplace add "$PWD" &&\nclaude plugin install slingrun@slingrun-local',
+  Antigravity:checkout+"agy plugin validate ./integrations/antigravity --strict &&\nagy plugin install ./integrations/antigravity",
+  Cursor:'{\n  "mcpServers": {\n    "slingrun": {\n      "command": "npx",\n      "args": ["slingrun", "mcp", "./workflows"]\n    }\n  }\n}',
+  Terminal:"npx slingrun clone daily-window &&\nnpx slingrun test workflows/daily-window.ts --dry-run"
+};
+function setup(){
+  const tool=$("tool").value;
+  $("command").textContent=tools[tool];
+  $("ask").hidden=tool==="Terminal";
+  $("instructions").textContent=tool==="Cursor" ? "Merge this into .cursor/mcp.json in a trusted project with a workflows folder. This exposes local workflow tools." :
+    tool==="Terminal" ? "With Node.js 22.15+ and npm, preview the daily report in a fresh directory." :
+    "Use a fresh directory and a trusted checkout with Node.js 22.15+ and the selected CLI installed. Review the commands, install locally, then start a new session.";
+  $("request").textContent=tool==="Cursor" ? "List the available Slingrun workflows and explain what each one does." :
+    tool==="Antigravity" ? "How many checks would an hourly website monitor run in 30 days?" :
+    "Adapt this script to run every weekday at 9 AM UTC with Slingrun. Show me a dry run and ask before deploying.";
+  $("copied").textContent="";
+}
+for(const button of document.querySelectorAll(".agents button")){
+  const name=button.textContent;
+  $("tool").add(new Option(name,name));
+  button.onclick=()=>{$("tool").value=name;setup();location.hash="setup";};
+}
+$("tool").onchange=setup;
+setup();
+for(const b of document.querySelectorAll("[data-copy]")) b.onclick=async()=>{
+  const status=b.dataset.copy==="watch-command" ? $("watch-copy-status") : $("copied");
+  try {await navigator.clipboard.writeText($(b.dataset.copy).textContent);status.textContent=" Copied"; }
+  catch { status.textContent=" Select and copy the text manually."; }
+};
+$("wl-form").onsubmit=async e=>{
+  e.preventDefault();
+  const wait=e.currentTarget;
+  try {await post("/v1/waitlist",{email:wait.elements.email.value}); wait.reset(); $("wl-status").textContent="You’re on the waitlist.";}
+  catch(error){$("wl-status").textContent=error.message;}
+};
+</script>
 </body>
 </html>

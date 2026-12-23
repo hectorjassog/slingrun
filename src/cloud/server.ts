@@ -1,3 +1,4 @@
+import { onboardingRecipe } from "./starters.ts";
 import { BusyError, WorkerPool } from "../runtime/isolation.ts";
 import { assertSafeHttpUrl, publicFetch } from "../runtime/outbound.ts";
 import { VERSION } from "../version.ts";
@@ -219,6 +220,11 @@ export async function startCloudServer(options: CloudServerOptions = {}): Promis
     );
     CREATE TABLE IF NOT EXISTS webhook_receipts (
       signature TEXT PRIMARY KEY, expires INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS onboarding_counts (
+      day TEXT NOT NULL, stage TEXT NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY(day, stage)
     );
 
     CREATE TABLE IF NOT EXISTS waitlist (
@@ -486,6 +492,9 @@ export async function startCloudServer(options: CloudServerOptions = {}): Promis
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#09090b"/><g transform="translate(8, 13) scale(0.19)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g></svg>`;
 
 const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#09090b"/><rect x="44" y="44" width="1112" height="542" rx="14" fill="#0e0e11" stroke="#27272a" stroke-width="2"/><g transform="translate(94, 82) scale(0.18)"><polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/><polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/><polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/></g><text x="154" y="110" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="30" font-weight="700" letter-spacing="-1.2">slingrun</text><text x="96" y="245" fill="#f4f4f5" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="60" font-weight="700" letter-spacing="-1.8">Run scripts on a schedule.</text><text x="96" y="315" fill="#71717a" font-family="'Space Grotesk',Inter,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.4">Share a workflow or get a change alert.</text><rect x="96" y="382" width="1008" height="74" rx="8" fill="#131317" stroke="#34343e" stroke-width="2"/><text x="124" y="428" fill="#4ade80" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="24">$ npx slingrun watch https://example.com --selector title --every 1h --deploy</text><text x="96" y="528" fill="#a1a1aa" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace" font-size="22">1 TypeScript file  ·  Webhook + Cron + KV State + Browser + Remote MCP  ·  0 AI tokens</text></svg>`;
+
+  const countStage = db.prepare(`INSERT INTO onboarding_counts VALUES (date('now'), ?, 1)
+    ON CONFLICT(day, stage) DO UPDATE SET count = count + 1`);
 
   const server = createServer(async (req, res) => {
     try {
@@ -799,6 +808,22 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
         return;
       }
 
+      if (req.method === "POST" && (path === "/v1/demo/starter" || path === "/v1/demo/event")) {
+        if (!isSameOriginForCookie(req) || !req.headers["content-type"]?.startsWith("application/json")) {
+          return sendJson(res, 403, { error: "Same-origin JSON required." });
+        }
+        if (!checkRateLimit(req, "starter", 60)) return sendJson(res, 429, { error: "Retry in one minute." });
+        const draft = JSON.parse(await readBody(req, 4096));
+        if (path === "/v1/demo/event") {
+          if (!["visit", "preview", "continue"].includes(draft?.stage)) return sendJson(res, 400, { error: "Invalid event." });
+          countStage.run(draft.stage);
+          return sendJson(res, 200, { ok: true });
+        }
+        const recipe = onboardingRecipe(draft ?? {});
+        if (!recipe) return sendJson(res, 400, { error: "Check your example settings and try again." });
+        return sendJson(res, 200, { recipe });
+      }
+
       if (req.method === "POST" && path === "/v1/demo/watch") {
         if (!checkRateLimit(req, "demo-watch", 15)) {
           sendJson(res, 429, { error: "Rate limit exceeded. Try again in a minute." });
@@ -993,7 +1018,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
           return;
         }
         const raw = await readBody(req, 4_096);
-        const parsed = JSON.parse(raw || "{}") as { email?: string; code?: string };
+        const parsed = JSON.parse(raw || "{}") as { email?: string; code?: string; starter?: boolean };
         const email = String(parsed.email ?? "").trim().toLowerCase();
         const code = String(parsed.code ?? "").trim();
         if (!email || !/^\d{6}$/.test(code)) {
@@ -1038,6 +1063,7 @@ const OG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630
             createdAt,
           );
           mapping = { tenant };
+          if (parsed.starter === true) countStage.run("signup");
         }
 
         const sessionToken = `sr_sess_${randomBytes(24).toString("hex")}`;

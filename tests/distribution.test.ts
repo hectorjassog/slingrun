@@ -226,6 +226,7 @@ test("day seven counts owners and the last due minute, not attempts or manual su
   runtime.close();
   const result = metrics(dir, Date.parse(at(10)), ["staff"]);
   assert.deepEqual(result, {
+    onboardingTotals: null,
     creatorsWithFirstSuccess: 6,
     medianSetupToResultMs: 86400100,
     knownSetupTimes: 6,
@@ -413,4 +414,38 @@ test("Antigravity bundles canonical guidance, branding and only the public plann
   const skill = readFileSync(join(dir, "skills/slingrun/SKILL.md"), "utf8");
   assert.ok(skill.startsWith(readFileSync("SKILL.md", "utf8")));
   for (const tool of ["list_recipes", "inspect_recipe", "preview_schedule"]) assert.ok(skill.includes(tool));
+});
+
+test("starter drafts use fixed templates, validated inputs and anonymous counters", async t => {
+  const dir = temp();
+  const cloud = await startCloudServer({ port: 0, dataDir: dir });
+  t.after(async () => {
+    await cloud.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const submit = (body: unknown, endpoint = "starter", origin = cloud.url) =>
+    fetch(cloud.url + "/v1/demo/" + endpoint, {
+      method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(body),
+    });
+  const report = { kind: "schedule", hour: 17, report: 'Returns "UK" $&', source: "untrusted" };
+  const { recipe } = await (await submit(report)).json();
+  assert.equal(recipe.schedule, "0 17 * * *");
+  assert.equal(recipe.defaultInput.report, report.report);
+  assert.ok(!recipe.source.includes("untrusted"));
+  assert.ok(recipe.source.includes(JSON.stringify(report.report)));
+  const share = { kind: "share", hours: 2.5, hourlyRate: 50, depositPercent: 10 };
+  const quote = (await (await submit(share)).json()).recipe;
+  assert.ok(!quote.source.includes("cron:"));
+  assert.equal(quote.defaultInput.hours, 2.5);
+  const monitor = { kind: "monitor", url: "https://example.org/", selector: "h1" };
+  assert.equal((await (await submit(monitor)).json()).recipe.defaultInput.url, monitor.url);
+  for (const input of [null, {}, { ...report, hour: 24 }, { ...report, hour: 0.5 },
+    { ...share, depositPercent: 101 }, { ...monitor, url: "https://example.org/?key=123" },
+    { ...monitor, url: "https://a:b@example.org/" }, { ...monitor, selector: "" }]) {
+    assert.equal((await submit(input)).status, 400);
+  }
+  assert.equal((await submit(report, "starter", "https://other.example")).status, 403);
+  assert.equal((await submit({stage: "signup"}, "event")).status, 400);
+  assert.equal((await submit({stage: "preview"}, "event")).status, 200);
+  assert.deepEqual(metrics(dir).onboardingTotals, { preview: 1 });
 });

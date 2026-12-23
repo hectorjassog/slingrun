@@ -493,7 +493,7 @@ export function renderDashboardHtml(): string {
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <style>${SHARED_STYLES}</style>
+  <style>${SHARED_STYLES} [hidden]{display:none!important} #draft{border-color:#42745c;border-radius:15px} #draft pre{white-space:pre-wrap;overflow-wrap:anywhere} #draft-status{color:#83f5b5} #draft p{font-size:15px;line-height:1.55} .btn:not(.secondary,.danger){background:#83f5b5} </style>
 </head>
 <body>
   <div class="wrap">
@@ -509,6 +509,26 @@ export function renderDashboardHtml(): string {
       <h1>My Automations</h1>
       <p class="lead" id="dash-lead">Run, pause, or delete your active workflows from any device.</p>
 
+      <section id="draft" class="card card-hi" hidden>
+        <h2 id="draft-name">Your example</h2>
+        <p id="draft-summary" style="line-height:1.6;overflow-wrap:anywhere"></p>
+        <details id="draft-details" hidden>
+          <summary style="cursor:pointer">Review TypeScript source</summary>
+          <pre id="draft-source"></pre>
+        </details>
+        <p id="draft-status" role="status"></p>
+        <pre id="draft-output" hidden></pre>
+        <div class="row">
+          <button class="btn" id="deploy-starter" hidden>Deploy and run now</button>
+          <a class="btn secondary sm" href="/#examples" id="revise">Edit example</a>
+          <a class="btn secondary sm" href="/app" id="dismiss">Discard</a>
+        </div>
+        <div id="publish" hidden>
+          <p>Anyone with this link can see the calculator source and default values above. Check for private data before publishing. Recipients can activate independent copies.</p>
+          <button class="btn" id="publish-btn">Publish public link</button>
+          <p role="status" id="publish-status" style="overflow-wrap:anywhere"></p>
+        </div>
+      </section>
       <div class="card card-hi" id="login-card" style="display:none;">
         <h2>Sign in with email</h2>
         <div class="row">
@@ -560,6 +580,85 @@ export function renderDashboardHtml(): string {
       box.textContent = msg;
     }
 
+    const byId = id => document.getElementById(id);
+    const requested = new URLSearchParams(location.search).get("starter");
+    const deploy = byId("deploy-starter");
+    const feedback = byId("draft-status");
+    let starter, draft;
+    async function send(path, body, headers = {}) {
+      const response = await fetch(path, {
+        method: "POST", headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body)
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || "Request failed. Please try again.");
+      return result;
+    }
+    async function reviewDraft() {
+      if (!requested) return;
+      byId("draft").hidden = false;
+      document.querySelector("h1").textContent = "Review your workflow";
+      byId("dash-lead").textContent = "Sign in to save your settings. You decide when to deploy.";
+      try {
+        draft = JSON.parse(sessionStorage.getItem("sr.draft"));
+        if (!draft || draft.kind !== requested) throw Error("This draft is unavailable. Choose an example in this tab.");
+        starter = (await send("/v1/demo/starter",draft)).recipe;
+        const input = starter.defaultInput;
+        byId("draft-name").textContent = starter.name;
+        byId("draft-summary").textContent = requested === "schedule"
+          ? input.report + " · Every day at " + String(draft.hour).padStart(2,"0") + ":00 UTC. Returns yesterday’s UTC boundaries."
+          : requested === "share"
+          ? input.hours + " hours × " + input.hourlyRate + " · " + input.depositPercent + "% deposit. Runs on demand. Sharing is optional."
+          : input.url + " · " + input.selector + " · Reads this public page now and hourly. Alerts require a configured webhook.";
+        byId("draft-details").hidden = false;
+        byId("draft-source").textContent = starter.source;
+        feedback.textContent = "Uses one workflow slot. You can delete it from your dashboard.";
+      } catch (error) {
+        feedback.textContent = error.message;
+      }
+    }
+    byId("dismiss").onclick = () => sessionStorage.removeItem("sr.draft");
+    deploy.onclick = async () => {
+      deploy.disabled = true;
+      feedback.textContent = "Deploying…";
+      let created = false;
+      try {
+        await send("/v1/deploy", { source: starter.source }, { "if-none-match":"*" });
+        created = true;
+        deploy.hidden = true;
+        byId("revise").hidden = true;
+        byId("dismiss").textContent = "Done";
+        feedback.textContent = "Deployed. Running your workflow…";
+        const result = await send("/t/" + encodeURIComponent(currentTenant) + "/run/" + starter.slug, starter.defaultInput);
+        feedback.textContent = "First run succeeded · " + result.durationMs + " ms";
+        byId("draft-output").textContent = JSON.stringify(result.output, null, 2);
+        byId("draft-output").hidden = false;
+      } catch (error) {
+        feedback.textContent = (created ? "Deployed. Check Recent Runs and retry with Run now. " : "") + error.message;
+        deploy.disabled = false;
+      }
+      if (created) await loadDashboard();
+    };
+    byId("publish-btn").onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      const status = byId("publish-status");
+      status.textContent = "Publishing…";
+      try {
+        const link = await send("/v1/shares", { source: starter.source, title: starter.name });
+        const anchor = el("a", {href:link.shareUrl, style:"text-decoration:underline"},link.shareUrl);
+        status.replaceChildren(anchor);
+        const copy = el("button",{className:"btn secondary sm"},"Copy link");
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(link.shareUrl); copy.textContent = "Copied"; }
+          catch { copy.textContent = "Select the link above to copy"; }
+        };
+        button.replaceWith(copy);
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      }
+    };
     async function refreshRunsOnly() {
       const runsRes = await fetch("/v1/runs?limit=20");
       if (!runsRes.ok) return;
@@ -610,7 +709,13 @@ export function renderDashboardHtml(): string {
         wfList.appendChild(el("p", {}, "Could not load your workflows. Refresh to try again."));
         return;
       }
-      if (wfData.workflows.length === 0) {
+      if (starter) {
+        const exists = wfData.workflows.some(w => w.id === starter.slug);
+        deploy.hidden = exists;
+        if (exists && !deploy.disabled) feedback.textContent = "This workflow ID already exists. Your existing copy is unchanged.";
+        byId("publish").hidden = requested !== "share";
+      }
+      if (wfData.workflows.length === 0 && !requested) {
         const empty = el("div", { className: "card" });
         empty.appendChild(el("strong", {}, "Schedule your first report"));
         empty.appendChild(el("p", {}, "Daily reporting window calculates yesterday’s UTC dates at 08:00 UTC each day. It uses one workflow slot and makes no network calls. You can pause or delete it here."));
@@ -803,7 +908,7 @@ export function renderDashboardHtml(): string {
       const res = await fetch("/v1/auth/email/verify", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, code }),
+        body: JSON.stringify({ email, code, starter: Boolean(starter) }),
       });
       const data = await res.json();
       if (!res.ok) return showStatus(loginStatus, "err", data.error || "Invalid code.");
@@ -812,11 +917,14 @@ export function renderDashboardHtml(): string {
 
     logoutBtn.addEventListener("click", async () => {
       await fetch("/v1/auth/logout", { method: "POST" });
-      loadDashboard();
+      sessionStorage.removeItem("sr.draft");
+      location.replace("/app");
     });
 
     document.getElementById("refresh-btn").addEventListener("click", loadDashboard);
-    loadDashboard();
+    reviewDraft().then(loadDashboard).catch(() => {
+      byId("dash-lead").textContent = "Could not load your account. Refresh to retry.";
+    });
   </script>
 </body>
 </html>`;

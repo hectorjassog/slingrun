@@ -112,6 +112,10 @@ export function metrics(dir: string, now = Date.now(), exclude: string[] = []) {
         .sort((a, b) => a - b);
       const mid = Math.floor(times.length / 2);
       return {
+        // Pre-auth events are approximate tab counts, separate from verified owners.
+        onboardingTotals: cloud.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='onboarding_counts'").get()
+          ? Object.fromEntries(cloud.prepare("SELECT stage, SUM(count) AS total FROM onboarding_counts GROUP BY stage")
+            .all().map(row => [row.stage, row.total])) : null,
         creatorsWithFirstSuccess: firstResults.size,
         medianSetupToResultMs: times.length ? (times[mid] + times[Math.floor((times.length - 1) / 2)]) / 2 : null,
         knownSetupTimes: times.length,

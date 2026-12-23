@@ -322,6 +322,7 @@ export const LEGAL_PAGES: readonly GuidePage[] = [
 
       <p>The public recipe and schedule planner (<code>/mcp</code>) needs no account. It processes a public recipe identifier or a numeric UTC schedule to return examples and forecasts. It does not save those inputs in a workflow or account. Technical request data may be processed for security and rate limiting. The planner returns results to the calling client, such as OpenAI. Send no personal information, credentials or scripts.</p>
 
+      <p>The homepage keeps example settings in this tab during setup. We count visits, previews, setup starts and new starter accounts in daily totals to improve onboarding. These counts contain no email, workflow content or visitor identifier.</p>
       <h2>2. How We Use Information</h2>
       <p>We use collected information strictly to: (a) host, execute, and schedule your workflows; (b) enforce rate limits, sandbox boundaries, and our Acceptable Use Policy; (c) diagnose reliability or security issues; and (d) reply to waitlist or support inquiries. <strong>We do not sell personal data, share it with data brokers, or use your code or workflow data to train AI/ML models.</strong></p>
 

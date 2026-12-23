@@ -22,7 +22,7 @@ export default defineWorkflow({
   id: "${slug}",
   description: ${JSON.stringify(tagline)},
   trigger: {
-    cron: "${schedule}",
+    ${schedule ? `cron: "${schedule}",` : ""}
     webhook: true,
     mcp: true,
     defaultInput: ${JSON.stringify(defaultInput)},
@@ -57,13 +57,52 @@ function monitor(slug: string, name: string, tagline: string, selector: string,
     return { previous, current, alert, engine };`, "watcher");
 }
 
-export const STARTERS: PublicRecipe[] = [
-  starter("daily-window", "Daily reporting window", "Calculate yesterday’s UTC boundaries for a scheduled data export.", "0 8 * * *",
-    { report: "Orders" },
+function daily(report = "Orders", hour = 8) {
+  return starter("daily-window", "Daily reporting window", "Calculate yesterday’s UTC boundaries for a scheduled data export.", `0 ${hour} * * *`,
+    { report },
     `const end = new Date();
     end.setUTCHours(0, 0, 0, 0);
     const start = new Date(end.getTime() - 86400000);
-    return { report: input.report, fromInclusive: start.toISOString(), toExclusive: end.toISOString() };`),
+    return { report: input.report, fromInclusive: start.toISOString(), toExclusive: end.toISOString() };`);
+}
+
+function quote(inputDefaults = { hours: 16, hourlyRate: 75, depositPercent: 25 }, schedule = "0 9 * * 1") {
+  return starter("project-quote", "Client project estimate", "Split an hourly project quote into an upfront deposit and a final balance.", schedule,
+    inputDefaults,
+    `if (input.depositPercent > 100) throw Error("Deposit cannot exceed 100%");
+    const cents = Math.round(input.hours * input.hourlyRate * 100);
+    if (!Number.isSafeInteger(cents)) throw Error("Quote too large");
+    const deposit = Math.round(cents * input.depositPercent / 100);
+    return { total: cents / 100, deposit: deposit / 100, balance: (cents - deposit) / 100 };`, "client");
+}
+
+function changes(url = "https://slingrun.com", selector = "title") {
+  return monitor("title-change", "Page title change", "Compare the selected text with the previous hourly reading and flag changes.", selector, { url },
+    `const current = text.slice(0, 512);
+    const alert = previous !== null && previous !== current;`);
+}
+
+// Construct only first-party recipes. Never accept executable code from browser storage.
+export function onboardingRecipe(draft: Record<string, unknown>): PublicRecipe | undefined {
+  const { kind, report, hour, hours, hourlyRate, depositPercent, url, selector } = draft;
+  if (kind === "schedule" && typeof report === "string" && report.trim() && report.length <= 60 &&
+      typeof hour === "number" && Number.isInteger(hour) && hour >= 0 && hour < 24) {
+    return daily(report.trim(), hour);
+  }
+  const amount = (n: unknown): n is number => typeof n === "number" && n > 0 && n <= 1000000;
+  if (kind === "share" && amount(hours) && amount(hourlyRate) && amount(depositPercent) && depositPercent <= 100) {
+    return quote({ hours, hourlyRate, depositPercent }, "");
+  }
+  if (kind === "monitor" && typeof url === "string" && typeof selector === "string" &&
+      url.length <= 500 && selector.trim() && selector.length <= 120 && !/[\x00-\x1f\x7f]/.test(url + selector)) {
+    const target = URL.parse(url);
+    if (target && ["https:", "http:"].includes(target.protocol) && !target.username && !target.password &&
+        !target.search && !target.hash) return changes(url, selector.trim());
+  }
+}
+
+export const STARTERS: PublicRecipe[] = [
+  daily(),
   starter("renewal-countdown", "Renewal countdown", "Check the days left until a renewal and flag the reminder window.", "0 9 * * *",
     { renewal: "2030-01-01", noticeDays: 30 },
     `const due = new Date(input.renewal + "T00:00:00Z");
@@ -74,13 +113,7 @@ export const STARTERS: PublicRecipe[] = [
     { units: 85, dailySales: 12, leadDays: 9 },
     `return { daysCovered: Math.floor(input.units / input.dailySales),
       shortfall: Math.max(0, Math.ceil(input.dailySales * input.leadDays - input.units)) };`),
-  starter("project-quote", "Client project estimate", "Split an hourly project quote into an upfront deposit and a final balance.", "0 9 * * 1",
-    { hours: 16, hourlyRate: 75, depositPercent: 25 },
-    `if (input.depositPercent > 100) throw Error("Deposit cannot exceed 100%");
-    const cents = Math.round(input.hours * input.hourlyRate * 100);
-    if (!Number.isSafeInteger(cents)) throw Error("Quote too large");
-    const deposit = Math.round(cents * input.depositPercent / 100);
-    return { total: cents / 100, deposit: deposit / 100, balance: (cents - deposit) / 100 };`, "client"),
+  quote(),
   starter("budget-pace", "Campaign budget pace", "Compare spend with a straight-line budget and calculate the remaining daily allowance.", "0 10 * * *",
     { budget: 3000, spent: 1200, elapsedDays: 10, totalDays: 30 },
     `if (input.elapsedDays >= input.totalDays) throw Error("Enter an unfinished campaign");
@@ -96,9 +129,7 @@ export const STARTERS: PublicRecipe[] = [
     `const needed = input.guests * input.portionsEach;
     const packs = Math.ceil(needed / input.packSize);
     return { packs, extra: packs * input.packSize - needed };`, "client"),
-  monitor("title-change", "Page title change", "Compare the title with the previous hourly reading and flag changes.", "title", {},
-    `const current = text.slice(0, 512);
-    const alert = previous !== null && previous !== current;`),
+  changes(),
   monitor("missing-text", "Missing notice", "Flag a required phrase disappearing from the selected text, ignoring case.", "title", { phrase: "Slingrun" },
     `const current = text.toLowerCase().includes(input.phrase.toLowerCase()) ? "present" : "missing";
     const alert = current === "missing" && previous !== current;`),
