@@ -426,6 +426,7 @@ function renderShell(opts: {
   <title>${opts.title}</title>
   <meta name="description" content="${opts.description}" />
   <link rel="canonical" href="${canonical}" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=hare" />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="${opts.title}" />
   <meta property="og:description" content="${opts.description}" />
@@ -435,14 +436,14 @@ function renderShell(opts: {
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script type="application/ld+json">${jsonLd}</script>
   <style>
     :root {
       color-scheme: dark;
-      --bg:#09090b; --surface:#0e0e11; --panel:#131317; --border:#232329; --border-strong:#34343e;
-      --fg:#f4f4f5; --dim:#a1a1aa; --muted:#63636e; --green:#4ade80; --amber:#f59e0b;
-      --display: "Space Grotesk", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --bg:#070907; --surface:#0c100c; --panel:#101710; --border:#293429; --border-strong:#415041;
+      --fg:#eff5eb; --dim:#b5c1b4; --muted:#93a492; --green:#72ff64; --amber:#f59e0b;
+      --display: var(--mono);
       --mono: "JetBrains Mono", ui-monospace, "Berkeley Mono", SFMono-Regular, Menlo, monospace;
       --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -462,8 +463,8 @@ function renderShell(opts: {
     h2 { margin:36px 0 12px; font-family:var(--display); font-size:21px; letter-spacing:-0.025em; }
     p, li { font-size:15px; line-height:1.65; color:#d4d4d8; }
     ul { padding-left:20px; }
-    code { font-family:var(--mono); font-size:13px; background:var(--panel); padding:2px 6px; border-radius:3px; border:1px solid var(--border); }
-    pre { background:var(--surface); border:1px solid var(--border-strong); border-radius:5px; padding:16px; overflow-x:auto; margin:18px 0; }
+    code { font-family:var(--mono); font-size:13px; background:var(--panel); padding:2px 6px; border-radius:0; border:1px solid var(--border); }
+    pre { background:var(--surface); border:1px solid var(--border-strong); border-radius:0; padding:16px; overflow-x:auto; margin:18px 0; }
     pre code { background:none; border:none; padding:0; font-size:12.5px; line-height:1.6; color:#e4e4e7; }
     table { width:100%; border-collapse:collapse; margin:20px 0; border:1px solid var(--border); font-size:13.5px; }
     th, td { text-align:left; padding:11px 12px; border-bottom:1px solid var(--border); border-right:1px solid var(--border); }
@@ -471,8 +472,8 @@ function renderShell(opts: {
     tr.highlight td { background:rgba(74,222,128,0.04); }
     .mono { font-family:var(--mono); font-size:12.5px; }
     .c-green { color:var(--green); }
-    .cta-box { margin-top:44px; padding:22px; background:var(--surface); border:1px solid var(--border-strong); border-radius:6px; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
-    .btn { font-family:var(--mono); font-size:12.5px; font-weight:600; padding:10px 16px; border-radius:4px; background:var(--fg); color:#09090b; }
+    .cta-box { margin-top:44px; padding:22px; background:var(--surface); border:1px solid var(--border-strong); border-radius:0; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+    .btn { font-family:var(--mono); font-size:12.5px; font-weight:600; padding:10px 16px; border-radius:0; background:var(--fg); color:#070907; }
     .btn:hover { background:var(--green); }
     footer { padding:24px 0 44px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; font-family:var(--mono); font-size:12px; color:var(--muted); }
   </style>
@@ -481,11 +482,7 @@ function renderShell(opts: {
   <div class="wrap">
     <nav>
       <a class="brand" href="/">
-        <svg width="26" height="20" viewBox="0 0 260 196" fill="none" aria-hidden="true">
-          <polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/>
-          <polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/>
-          <polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/>
-        </svg>
+        <img width="28" height="28" src="/favicon.ico?v=hare" alt="">
         <span>slingrun</span>
       </a>
       <div class="nav-links">
@@ -524,7 +521,7 @@ function renderShell(opts: {
 export function renderGuidesIndexHtml(): string {
   const cards = SEO_PAGES.map(
     (p) => `
-      <div style="padding:18px;background:var(--surface);border:1px solid var(--border);border-radius:5px;margin-bottom:12px;">
+      <div style="padding:18px;background:var(--surface);border:1px solid var(--border);border-radius:0;margin-bottom:12px;">
         <div class="kicker" style="margin-bottom:6px;">${p.kicker}</div>
         <h2 style="margin:0 0 8px;font-size:18px;"><a href="${p.path}" style="color:var(--fg);">${p.h1}</a></h2>
         <p style="margin:0 0 10px;font-size:13.5px;color:var(--dim);">${p.description}</p>
@@ -555,7 +552,7 @@ function escapeHtml(raw: string): string {
 export function renderRecipesIndexHtml(): string {
   const cards = PUBLIC_RECIPES.map(
     (r: PublicRecipe) => `
-      <div style="padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:5px;margin-bottom:14px;">
+      <div style="padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:0;margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
           <span class="kicker" style="margin:0;">${r.category.toUpperCase()} · CRON ${r.schedule}</span>
           <span class="mono" style="font-size:11.5px;color:var(--muted);">${r.primitives.join(" · ")}</span>
@@ -582,11 +579,11 @@ export function renderRecipesIndexHtml(): string {
 export function renderRecipeDetailHtml(recipe: PublicRecipe): string {
   const bodyHtml = `
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px;">
-      <span class="mono" style="font-size:11.5px;padding:4px 9px;background:var(--surface);border:1px solid var(--border);border-radius:3px;color:var(--green);">cron: ${recipe.schedule}</span>
+      <span class="mono" style="font-size:11.5px;padding:4px 9px;background:var(--surface);border:1px solid var(--border);border-radius:0;color:var(--green);">cron: ${recipe.schedule}</span>
       ${recipe.primitives
         .map(
           (p) =>
-            `<span class="mono" style="font-size:11.5px;padding:4px 9px;background:var(--surface);border:1px solid var(--border);border-radius:3px;color:var(--dim);">${p}</span>`,
+            `<span class="mono" style="font-size:11.5px;padding:4px 9px;background:var(--surface);border:1px solid var(--border);border-radius:0;color:var(--dim);">${p}</span>`,
         )
         .join("")}
     </div>

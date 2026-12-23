@@ -8,7 +8,7 @@
   <link rel="alternate" type="application/json" href="/v1/recipes" title="Workflow recipes" />
   <meta name="description" content="Run a report with your laptop off, give a client a configurable copy or get Slack and Discord alerts when a page changes." />
   <link rel="canonical" href="https://slingrun.com/" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico?v=hare" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="slingrun" />
   <meta property="og:title" content="Schedule TypeScript scripts, share workflows and monitor websites | Slingrun" />
@@ -19,159 +19,195 @@
   <meta name="twitter:title" content="Schedule TypeScript scripts, share workflows and monitor websites | Slingrun" />
   <meta name="twitter:description" content="Run a report with your laptop off, give a client a configurable copy or get Slack and Discord alerts when a page changes." />
   <meta name="twitter:image" content="https://slingrun.com/og.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 <style>
-:root{color-scheme:dark;--mint:#83f5b5;--muted:#abb7b4;--edge:#29302f;--mono:"JetBrains Mono",monospace}
+:root{color-scheme:dark;--ink:#070907;--fg:#eff5eb;--green:#72ff64;--dim:#a2afa1;--rule:#2d392d;--font:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:24px}
-body{margin:0;color:#f5f8f6;background:#090c0d;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-a{color:inherit;text-decoration:none}
-a:hover,summary:hover{color:var(--mint)}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--ink);color:var(--fg);font:15px/1.6 var(--font)}
+a{text-decoration:none;color:inherit}
+a:hover,summary:hover,.tag,.status,p a,.textlink,.run a{color:var(--green)}
+a:hover{text-decoration:underline;text-underline-offset:4px}
 main,nav,footer{width:min(1160px,90%);margin:auto}
-nav,footer,.row,.brand,.links,.tabs,.agents,.actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-nav,footer,.row{justify-content:space-between}
-nav{height:82px;border-bottom:1px solid var(--edge);font-size:14px}
-.links{gap:32px;color:#c6cecc}
-.brand,h1,h2,h3,.big{font-family:"Space Grotesk",sans-serif;letter-spacing:-.045em;font-weight:600;line-height:1.08;margin:0}
-.brand{font-size:25px;gap:9px}
-
-h1{font-size:clamp(44px,4.95vw,69px);letter-spacing:-.048em}
-h1 span,.accent,main p a,details a{color:var(--mint)}
-h2{font-size:clamp(32px,3.5vw,48px);max-width:800px}
-h3{font-size:23px;letter-spacing:-.03em}
-p{color:var(--muted);margin:15px 0 24px;max-width:64ch}
-small,footer,.note{font-size:13px;color:var(--muted)}
-button,.btn,input,select{border-radius:9px;padding:12px 17px;font:inherit;font-size:14px;color:inherit;border:1px solid #394341;background:#141919;max-width:100%}
-button,.btn,summary{font-weight:600;cursor:pointer}
-button:hover,.btn:hover{background:#222b28;color:white}
-.primary{background:var(--mint);color:#092116;border-color:transparent}
-.primary:hover{background:#b0ffd0;color:#091f15}
-:disabled{opacity:.55;cursor:wait}
-:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
-nav .btn{padding:8px 16px}
-section{padding:78px 0;border-bottom:1px solid var(--edge)}
-.hero,.split{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:6%}
-.hero{padding:66px 0 62px;border:none}
-.hero p{font-size:19px;max-width:480px;line-height:1.55;margin:24px 0 30px}
-.eyebrow,.tag,.tiny{font:500 12px/1.5 var(--mono);color:var(--mint);letter-spacing:.09em;text-transform:uppercase;margin-bottom:18px}
-.eyebrow:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);margin-right:10px;box-shadow:0 0 12px #69f5ac88}
-.actions{gap:12px;margin-bottom:14px}
-.actions .btn{padding:14px 20px;font-size:15px}
-.stage{position:relative;isolation:isolate;min-width:0}
-.stage:before{content:"";position:absolute;inset:-15% -7%;z-index:-1;background:linear-gradient(#84fdb619 1px,transparent 1px),linear-gradient(90deg,#84fdb619 1px,transparent 1px),radial-gradient(ellipse,#236948,transparent 73%);background-size:32px 32px,32px 32px,auto;mask-image:radial-gradient(ellipse,#000 43%,transparent 72%)}
-.panel{border:1px solid #35423e;border-radius:18px;background:linear-gradient(125deg,#19211f,#101515 55%);padding:28px;min-width:0}
-.stage .panel{box-shadow:0 28px 55px #0006,inset 0 1px #ffffff0a;padding:0;overflow:hidden}
-.tabs{gap:4px;border-bottom:1px solid var(--edge);padding:12px;background:#0c1111}
-.tabs button,.agents button{border:1px solid transparent;background:none;color:var(--muted);flex:1;padding:8px 5px}
-[aria-pressed=true],.tabs button:hover,.agents button:hover{color:var(--mint)!important;background:#83f5b510!important;border-color:#83f5b530!important}
-.run{padding:24px 28px}
-.tiny{font-size:11px;color:var(--muted);margin:0}
-.prompt{font:14px/1.65 var(--mono);display:flex;gap:12px;margin:12px 0 23px;min-height:3.3em}
-.prompt:before{content:"❯";color:var(--mint)}
-.receipt{padding:18px;border:1px solid #313e39;background:#090e0e;border-radius:12px}
-.receipt b{font:500 14px var(--mono)}
-.status{font:12px var(--mono);color:var(--mint)}
-.bars{display:flex;align-items:end;gap:4px;height:54px;margin:14px 0}
-.bars i{flex:1;border-radius:3px;background:linear-gradient(#80f2b1,#347951);animation:rise .35s ease-out both;transform-origin:bottom}
-@keyframes rise{from{transform:scaleY(.12)}}
-.run a,.textlink{display:inline-block;margin-top:19px;color:var(--mint);font-weight:600;font-size:14px}
-.agents{gap:8px;border-block:1px solid var(--edge);padding:22px 0}
-.agents button{font:600 17px "Space Grotesk",sans-serif;color:#d5dfdb;white-space:nowrap}
-.agents .tiny{margin-right:15px}
-#examples{padding-top:68px}
-.split>*{min-width:0}
-label{display:grid;gap:6px;color:#ccd5d1;font-size:14px;flex:1;min-width:110px}
-input,select{width:100%;background:#090e0e;font-size:16px}
-form .row{margin:16px 0;align-items:end}
-output{display:block;padding:16px;background:#08110e;color:var(--mint);font:14px/1.65 var(--mono);border-radius:10px;margin:18px 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto}
+nav,footer,.brand,.links,.row,.tabs,.agents,.actions,.bar,.receipt{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+nav,footer,.row,.agents,.bar{justify-content:space-between}
+nav{padding:20px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.brand{font-weight:bold;font-size:26px;letter-spacing:-.075em;gap:9px;line-height:1}
+.brand img{width:34px}
+.links{gap:32px;color:#c8d4c5}
+.links a:before{content:"/";color:#657965}
+button,.btn,select,input{appearance:auto;padding:11px 16px;border:1px solid #496049;background:var(--ink);color:inherit;font:inherit;font-size:14px;max-width:100%;border-radius:0}
+button,.btn,summary{cursor:pointer}
+.btn,button{font-weight:bold}
+button:hover,.btn:hover{color:var(--green);border-color:var(--green);text-decoration:none}
+.primary{background:var(--green);color:var(--ink);border-color:var(--green)}
+.primary:hover{color:var(--ink);background:#abff9e}
+nav .btn{padding:7px 14px}
+:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--green);outline-offset:4px}
+section{padding:72px 0;border-bottom:1px solid var(--rule)}
+.hero,.split{display:grid;grid-template-columns:1fr 1.12fr;align-items:center;gap:5%}
+.hero{padding:65px 0 60px;border:none;gap:0}
+.hero>*,.split>*{min-width:0}
+h1,h2,h3,.big{font:700 38px/1.13 var(--font);letter-spacing:-.064em;margin:0}
+h1{font-size:clamp(40px,5.15vw,68px);letter-spacing:-.078em;line-height:1.06}
+h1:after{content:"";display:inline-block;width:.45em;height:.81em;margin-left:.1em;vertical-align:-.06em;background:var(--green);animation:blink 1.3s steps(1) 3}
+@keyframes blink{70%{visibility:hidden}}
+h2{font-size:clamp(28px,3.2vw,40px)}
+h3{font-size:21px;letter-spacing:-.045em}
+p{color:#bfccbf;max-width:63ch;margin:16px 0 24px;line-height:1.65}
+.hero p{font-size:17px;max-width:46ch;margin:22px 0 28px}
+small,.note,footer{font-size:12px;color:var(--dim)}
+.tag,.tiny,.eyebrow{font-size:12px;letter-spacing:.07em;text-transform:uppercase}
+.tag,.eyebrow{margin-bottom:16px}
+.tag:before,.eyebrow:before{content:"// ";color:#5b9956}
+.eyebrow{color:var(--green)}
+.actions{gap:14px;margin-bottom:14px}
+.actions .btn{padding:12px 18px}
+.hare{display:block;width:100%}
+#matrix{font:11px var(--font)}
+.bar{background:#101710;border-bottom:1px solid var(--rule);padding:0 20px;gap:8px}
+.bar b{font-size:13px;color:var(--dim);font-weight:400}
+.bar b:before{content:">_ ";color:var(--green)}
+.panel{border:1px solid #3a4a39;padding:26px;min-width:0}
+.stage .panel{padding:0}
+.tabs{gap:0}
+.tabs button,.agents button{font-size:13px;color:var(--dim);background:none;border:0;font-weight:400;padding:13px 17px}
+.tabs button[aria-pressed=true]{background:var(--green);color:var(--ink);font-weight:700}
+.tabs button:hover,.agents button:hover{color:var(--green);text-decoration:underline}
+.tabs button[aria-pressed=true]:hover{color:var(--ink)}
+.run{padding:24px;display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center}
+.prompt{grid-column:1/-1;overflow-wrap:anywhere;font-size:16px}
+.prompt:before{content:"$ ";color:var(--green)}
+.receipt{gap:10px 24px;font-size:13px}
+.receipt small{font-size:13px}
+.run a,.textlink{font-size:14px}
+.tiny{color:var(--dim);font-size:11px}
+.agents{padding:20px 0;gap:6px;border-bottom:1px solid var(--rule)}
+.agents button{font-size:15px;color:#c4d2c2;padding:8px}
+.agents button:after{content:" ↗";color:#689268}
+#examples .panel{padding:0}
+#choices{border-bottom:1px solid var(--rule)}
+#choices button{flex:1}
+#starter{padding:24px}
+label{display:grid;gap:6px;color:#c5d3c2;font-size:14px;flex:1;min-width:110px}
+input,select{width:100%;font-size:16px;padding:10px}
+form .row{margin:0 0 16px;align-items:end}
 form p,.panel p{font-size:14px}
-.grid,.prices{display:grid;grid-template-columns:repeat(3,1fr);gap:34px;margin-top:40px}
-.grid article{border-top:1px solid #394440;padding-top:20px}
-.grid p{margin-bottom:0}
-.big{font-size:36px}
-.prices{grid-template-columns:1fr 1fr}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 var(--mono);color:#d5ede1}
-details{padding:20px 0;border-bottom:1px solid var(--edge)}
-details p{max-width:80ch;margin-bottom:0}
-summary{font-size:18px}
+output,pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 var(--font)}
+output{display:block;padding:12px 0;color:var(--green);margin:12px 0;max-height:210px;overflow:auto}
+.note{margin:14px 0 0}
+.grid{margin:32px 0}
+.grid article{border-top:1px dashed var(--rule);padding:20px 0;display:grid;grid-template-columns:1fr 1.45fr;gap:6px 30px;align-items:baseline}
+.grid p{margin:0;grid-column:2;grid-row:1/3}
+.grid .tag{margin:0}
+.big{color:var(--green)}
+.prices{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:32px}
+details{padding:18px 0;border-bottom:1px dashed var(--rule)}
+details p{max-width:78ch;margin-bottom:0}
+summary{font-size:17px}
 #faq h2{margin-bottom:24px}
-.end{text-align:center;background:radial-gradient(ellipse at bottom,#103325,transparent 70%)}
-.end h2{margin:0 auto 30px}
-.end a{display:inline-block}
+.end{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:22px}
 footer{padding:35px 0 48px}
 [hidden]{display:none!important}
-@media(max-width:930px){
-.hero,.split{grid-template-columns:1fr;gap:36px}
-.hero{padding:56px 0}
-.hero p{max-width:600px}
-h1{font-size:clamp(40px,7.8vw,62px)}
-.stage:before{inset:-10% -4%}
-.grid{gap:18px}
-.agents .tiny{width:100%}
+@media(max-width:950px){
+.links{gap:15px}
+.hero p{font-size:15px}
+.hero small{font-size:11px}
+.run{grid-template-columns:1fr}
+.agents button{font-size:13px}
+.split{grid-template-columns:1fr;gap:22px}
 }
-@media(max-width:680px){
-nav{height:auto;padding:16px 0;gap:14px}
-.links{order:3;width:100%;gap:10px;justify-content:space-between;font-size:13px}
-.grid,.prices{grid-template-columns:1fr;gap:22px}
-section,#examples{padding:46px 0}
-.hero{padding:44px 0}
-.hero p{font-size:17px}
-.actions .btn{font-size:14px;padding:12px}
-.panel,.run{padding:18px}
-.receipt{padding:12px}
+@media(max-width:760px){
+nav{padding:16px 0;gap:18px}
+.links{order:3;width:100%;justify-content:space-between;font-size:12px;gap:4px}
+.brand{font-size:23px}
+.brand img{width:29px}
+.hero,.grid article,.prices{grid-template-columns:1fr}
+.hero{padding:36px 0 18px}
+h1{font-size:clamp(34px,9.5vw,54px)}
+.hero p{margin:17px 0 20px}
+.actions{gap:10px;margin-bottom:10px}
+.actions .btn{padding:11px 12px;font-size:13px}
+.hare{margin:14px auto 0;max-width:410px}
+.bar{padding:12px 0 0}
+.bar b{padding:0 15px}
+.tabs{width:100%}
+.tabs button{font-size:12px;flex:1;padding:11px 4px}
+.run,.panel,#starter{padding:16px}
+.receipt{display:grid;gap:6px}
+.prompt{font-size:14px}
+.agents{justify-content:start}
+.agents .tiny{width:100%;padding:0 8px}
+.grid p{grid-column:auto;grid-row:auto}
+section{padding:44px 0}
 .row{gap:10px}
-.tabs button{font-size:13px}
-.agents button{font-size:15px}
-.brand{font-size:22px}
-.prompt{font-size:13px}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.bars i{animation:none}}
+@media(prefers-reduced-motion:reduce){h1:after{animation:none}}
 </style>
 </head>
 <body>
 <nav aria-label="Main">
-  <a class="brand" href="/"><svg aria-hidden="true" width="31" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 196" fill="none">
-  <polygon points="8,28 36,28 60,56 32,56" fill="#52525b"/>
-  <polygon points="54,28 210,28 256,82 100,82" fill="#f4f4f5"/>
-  <polygon points="0,114 156,114 202,168 46,168" fill="#4ade80"/>
-</svg>
-slingrun</a>
+  <a class="brand" href="/"><img src="/favicon.ico?v=hare" alt="">slingrun</a>
   <div class="links"><a href="#product">Product</a><a href="#examples">Examples</a><a href="#cloud">Pricing</a><a href="/guides">Docs</a></div>
   <a class="btn" href="/app">Sign in ↗</a>
 </nav>
 <main>
 <section class="hero">
   <div>
-    <div class="eyebrow">TypeScript automation</div>
-    <h1>Your AI wrote<br>the script.<br><span>Slingrun keeps<br>it running.</span></h1>
-    <p>Run TypeScript on a schedule, monitor websites, and give clients their own copy of a tool. Keep your laptop closed.</p>
-    <div class="actions"><a class="btn primary" href="#examples">Start for free →</a><a class="btn" href="#demo" id="play">▷ &nbsp;See it in action</a></div>
-    <small>5 free workflows &nbsp;·&nbsp; No credit card &nbsp;·&nbsp; No server to manage</small>
+    <div class="eyebrow">Scheduled TypeScript jobs</div>
+    <h1>Run scripts<br>in your sleep.</h1>
+    <p>Put a TypeScript file on a schedule. Check a price, run a report or share a tool with a client while your laptop stays closed.</p>
+    <div class="actions"><a class="btn primary" href="#examples">Start free →</a><a class="btn" href="#demo" id="play">Run demo</a></div>
+    <small>5 free workflows · No credit card</small>
   </div>
-  <div class="stage" id="demo">
-    <div class="panel">
+  <svg class="hare" viewBox="0 0 600 380" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+  <g fill="none" stroke="#435b45" stroke-width="1">
+    <path d="M15 32V18h14m542 0h14v14M15 346v14h14m542 0h14v-14"/>
+    <path d="M300 13v10m-5-5h10M300 355v10m-5-5h10M10 189h10m-5-5v10m565-5h10m-5-5v10"/>
+  </g>
+  <g id="matrix"></g>
+  <g transform="translate(28 20) scale(5)">
+    <!-- Extended hind leg and far foreleg -->
+    <path fill="#259a36" d="M36 36H25v3h-3v5h-4v3h-6v2H6v2H3v3h8v-1h9v-2h6v-3h6v-4h8z M59 37h13v5h3v3h4v2h4v-1h4v3h-2v2h-9v-2h-5v-2h-4v-2h-5z"/>
+    <!-- Swept ears -->
+    <path fill="#31c249" d="M79 22v-5h-3v-3h-4v-3h-5V8h-5V6h-6V4h-6v2h2v3h4v3h6v3h4v3h6v4z"/>
+    <path fill="#72ff64" d="M80 23v-4h-5v-2h-7v-2H57v-1H43v2h3v2h5v2h6v2h10v2h9z"/>
+    <path fill="#126b2a" d="M74 22v-2h-8v-2h-9v-1h-6v1h5v1h5v2h8v1z"/>
+    <!-- Back, head, chest and long leading paw -->
+    <path fill="#72ff64" d="M23 33v-4h3v-3h4v-2h5v-2h7v-1h10v1h6v1h5v1h9v-2h5v-2h10v1h4v2h2v3h2v2h3v3h-1v2h-4v1h-8v-1h-4v3h-3v3h-3v1h5v1h6v1h9v-1h7v1h2v3h-3v1H86v-1H74v-1h-7v-1h-5v-2H51v1H41v-2h-9v-3h-9z"/>
+    <path fill="#070907" d="M86 25h4v3h-4zM96 29h2v2h-2zM79 31h3v1h3v1h-5v-1h-1z"/>
+    <path fill="#e1ffd7" d="M86 25h1v1h-1zM77 21h10v1H77zM73 23h4v1h-4zM35 23h8v1h-8zM43 22h9v1h-9z"/>
+    <path fill="#35ca41" d="M66 30h5v-2h3v4h-2v3h-3v3h-8v2H50v-4h10v-2h6zM72 41h6v1h8v2H76v-1h-4z"/>
+    <!-- Haunch and near foot -->
+    <path fill="#0c451d" d="M44 29h5v2h3v3h2v5h-2v3H41v-3h4v-4z"/>
+    <path fill="#72ff64" d="M30 31h8v-2h7v2h4v3h2v6h-3v2h-5v2h-7v2h-4v3h-3v3h-3v3h-4v2h-4v2h-7v-3h3v-2h4v-3h4v-3h3v-4h3v-3h4v-3h-2z"/>
+    <path fill="#38ce43" d="M46 35h3v4h-3v2h-6v2h-6v2h-4v3h-3v2h-3v-2h2v-3h3v-3h4v-2h6v-2h5v-2h2z"/>
+    <path fill="#72ff64" d="M24 28h-4v-2h-6v2h-2v4h3v2h7v-2h2z"/>
+    <path fill="#070907" d="M19 33h9v1h-9zM23 35h10v1H23zM26 27h6v1h-6zM32 25h4v1h-4z"/>
+    <path fill="#72ff64" d="M6 30h9v1H6zM1 35h16v1H1zM12 38h15v1H12zM22 24h7v1h-7zM6 43h11v1H6zM0 41h4v1H0zM1 30h2v1H1z"/>
+  </g>
+</svg>
+</section>
+<div id="demo" class="stage">
+  <div class="panel">
+    <div class="bar">
+      <b>slingrun / demo</b>
       <div class="tabs" id="scenes" role="group" aria-label="Interactive examples">
         <button data-kind="schedule" aria-pressed="true">Schedule</button>
         <button data-kind="share" aria-pressed="false">Share</button>
         <button data-kind="monitor" aria-pressed="false">Monitor</button>
       </div>
-      <div class="run" aria-live="polite">
-        <div class="tiny">Interactive example · simulated runs</div>
-        <div class="prompt" id="prompt"></div>
-        <div class="receipt">
-          <div class="row"><b id="file"></b><span class="status" id="state"></span></div>
-          <div class="bars" aria-hidden="true"></div>
-          <div class="row"><small id="result"></small><small id="next"></small></div>
-        </div>
-        <a href="#examples" id="try"></a>
-      </div>
+    </div>
+    <div class="run" aria-live="polite">
+      <div class="prompt" id="prompt"></div>
+      <div class="receipt"><span class="status" id="state"></span><small id="result"></small><small id="next"></small></div>
+      <a href="#examples" id="try"></a>
+      <span class="tiny">Simulated output</span>
     </div>
   </div>
-</section>
+</div>
 <div class="agents" role="group" aria-label="Setup instructions">
-  <span class="tiny">Use Slingrun with</span>
+  <span class="tiny">Setup</span>
   <button>Codex</button><button>Claude Code</button><button>Antigravity</button><button>Cursor</button><button>Terminal</button>
 </div>
 <section id="examples" class="split">
@@ -214,7 +250,7 @@ slingrun</a>
   </div>
 </section>
 <section id="product">
-  <div class="tag">How it works</div><h2>One file, from editor to cloud.</h2>
+  <div class="tag">How it works</div><h2>From file to first run</h2>
   <div class="grid">
     <article><div class="tag">01 / Write</div><h3>Start with TypeScript</h3><p>Use your coding agent or adapt a <a href="/recipes">working recipe</a>. Define the inputs and schedule alongside your code.</p></article>
     <article><div class="tag">02 / Deploy</div><h3>Pick a schedule</h3><p>Deploy from your terminal or save a starter in your browser. Slingrun Cloud handles the server.</p></article>
@@ -222,7 +258,7 @@ slingrun</a>
   </div>
 </section>
 <section class="split">
-  <div><div class="tag">Client handoff</div><h2>Send a working tool with a link.</h2>
+  <div><div class="tag">Client handoff</div><h2>Give your client a copy.</h2>
   <p>Give a client a project estimator they can adjust in their browser. They can activate an independent copy with their own settings.</p>
   <small>Anyone with the link can read the source, defaults and any sample. Keep private data and credentials out.</small></div>
   <div class="panel"><div class="row"><h3>Project estimate</h3><span class="status">Client preview</span></div>
@@ -231,7 +267,7 @@ slingrun</a>
   </div>
 </section>
 <section id="setup" class="split">
-  <div><div class="tag">Agent setup</div><h2>Start in your editor.</h2>
+  <div><div class="tag">Agent setup</div><h2>Connect your editor</h2>
     <p id="instructions"></p><a class="textlink" href="https://github.com/hectorjassog/slingrun#use-with-codex">Repository and setup guide ↗</a>
   </div>
   <div class="panel">
@@ -242,7 +278,7 @@ slingrun</a>
   </div>
 </section>
 <section>
-  <div class="tag">For developers</div><h2>What comes with a workflow?</h2>
+  <div class="tag">For developers</div><h2>Runtime</h2>
   <div class="grid">
     <article><h3>Schedules &amp; triggers</h3><p>Use UTC cron schedules, authenticated webhooks and typed MCP tools. Scheduled TypeScript runs need no LLM.</p></article>
     <article><h3>State &amp; alerts</h3><p>Remember previous values in persistent storage. Configure scoped secrets for Slack or Discord notifications.</p></article>
@@ -267,30 +303,52 @@ slingrun</a>
   <details><summary>How do I keep credentials private?</summary><p>Use scoped workflow secrets. Keep credentials out of code, inputs, samples and logs. Review the source before sharing.</p></details>
   <details><summary>What happens at the free limit?</summary><p>Delete an unused workflow to free a slot. You can also update an existing workflow or self-host.</p></details>
 </section>
-<section class="end"><h2>What should run tomorrow?</h2><a class="btn primary" href="#examples">Try your first workflow →</a></section>
+<section class="end"><h2>Queue your first job.</h2><a class="btn primary" href="#examples">Start free →</a></section>
 </main>
 <footer><a class="brand" href="/">slingrun</a><div class="row"><a href="/recipes">Recipes</a><a href="/llms.txt">Agent guide</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/aup">Acceptable use</a><a href="https://github.com/hectorjassog/slingrun">GitHub ↗</a></div></footer>
 <script>
 const $ = id => document.getElementById(id);
+// Deterministic character trails keep the illustration still and legible.
+function drawTrail() {
+  let seed=417;
+  const random=()=>((seed=seed*16807%2147483647)/2147483647);
+  const glyphs="01:/<>_0123456789abcdef";
+  const colors=["#19371b","#265c2b","#35803d","#52c856"];
+  const layer=$("matrix");
+  for(let col=0;col<58;col++){
+    const top=32+Math.floor(random()*14)*12;
+    const n=2+Math.floor(random()*Math.min(14,(342-top)/12));
+    for(let j=0;j<n;j++){
+      if(random()<.29) continue;
+      const g=document.createElementNS(layer.namespaceURI,"text");
+      g.setAttribute("x",35+col*9.2);
+      g.setAttribute("y",top+j*12);
+      g.setAttribute("fill",colors[j===n-1 ? 2+Math.floor(random()*2) : Math.floor(random()*2)]);
+      g.textContent=glyphs[Math.floor(random()*glyphs.length)];
+      layer.append(g);
+    }
+  }
+}
+drawTrail();
 const form = $("starter");
 const examples = {
   schedule: {
     title:"Schedule a daily report", guide:"/guides/run-typescript-on-a-schedule",
     description:"Calculate yesterday’s UTC date range for a daily export. This starter returns the dates only. Connect your own data in TypeScript later.",
-    prompt:"Prepare yesterday’s reporting window every morning at 8 UTC.", file:"daily-window.ts",
+    prompt:"slingrun deploy workflows/daily-window.ts",
     state:"✓ Scheduled", result:"Last run succeeded", next:"Next · 08:00 UTC", action:"Schedule my first script"
   },
   share: {
     title:"Build a client estimate", guide:"/guides/share-a-script-with-a-client",
     description:"Set the hours, rate and deposit. Check the math, then create a manual calculator. You choose whether to publish a link.",
-    prompt:"Turn my quote calculator into a link my client can use.", file:"project-quote.ts",
+    prompt:"slingrun share workflows/project-quote.ts --sample",
     state:"✓ Copy activated", result:"16 hours × 75", next:"Total · 1,200", action:"Try a shared tool"
   },
   monitor: {
     title:"Watch a page for changes", guide:"/guides/website-change-alerts",
     description:"Read the first 512 characters of a selected element every hour. Check changes in your runs. Slack or Discord alerts require a separate webhook secret.",
-    prompt:"Watch this price hourly and alert me on Slack when it changes.", file:"title-change.ts",
-    state:"✓ Slack alert sent", result:"Price · $29 → $19", next:"Next · in 1 hour", action:"Monitor a website"
+    prompt:"slingrun watch https://slingrun.com --selector '#cloud h3' --every 1h --deploy",
+    state:"✓ Change detected", result:"Price · $5 → $0", next:"Next · in 1 hour", action:"Monitor a website"
   }
 };
 async function post(url, body) {
@@ -344,16 +402,10 @@ function choose(value) {
     for (const input of $(id).querySelectorAll("input,select")) input.disabled = id !== kind;
   }
   for(const button of document.querySelectorAll("[data-kind]")) button.setAttribute("aria-pressed",String(button.dataset.kind===kind));
-  for(const id of ["prompt","file","state","result","next","description"]) $(id).textContent=item[id];
+  for(const id of ["prompt","state","result","next","description"]) $(id).textContent=item[id];
   $("example-title").textContent=item.title;
   $("try").textContent=item.action+" →";
   $("guide").href=item.guide;
-  document.querySelector(".bars").replaceChildren(...Array.from({length:42},(_,i)=>{
-    const bar=document.createElement("i");
-    bar.style.height=(kind==="monitor" ? (i<28?90:55) : 24+((i*37+(kind==="share"?i*i:7))%73))+"%";
-    bar.style.animationDelay=i*12+"ms";
-    return bar;
-  }));
   preview();
 }
 function route(){
@@ -420,11 +472,11 @@ function restore(){
 }
 restore();
 window.addEventListener("hashchange",route);
-const checkout="git clone --branch codex/directory-mcp https://github.com/hectorjassog/slingrun.git && cd slingrun &&\n";
+const checkout="git clone --branch main https://github.com/hectorjassog/slingrun.git && cd slingrun &&\n";
 const build=checkout+"npm ci && npm run build &&\n";
 const tools={
   Codex:build+'codex plugin marketplace add "$PWD" &&\ncodex plugin add slingrun@slingrun-local',
-  "Claude Code":build+'claude plugin marketplace add "$PWD" &&\nclaude plugin install slingrun@slingrun-local',
+  "Claude Code":checkout+'claude plugin marketplace add "$PWD" &&\nclaude plugin install slingrun@slingrun-local',
   Antigravity:checkout+"agy plugin validate ./integrations/antigravity --strict &&\nagy plugin install ./integrations/antigravity",
   Cursor:'{\n  "mcpServers": {\n    "slingrun": {\n      "command": "npx",\n      "args": ["slingrun", "mcp", "./workflows"]\n    }\n  }\n}',
   Terminal:"npx slingrun clone daily-window &&\nnpx slingrun test workflows/daily-window.ts --dry-run"
@@ -436,7 +488,9 @@ function setup(){
   $("instructions").textContent=tool==="Cursor" ? "Merge this into .cursor/mcp.json in a trusted project with a workflows folder. This exposes local workflow tools." :
     tool==="Terminal" ? "With Node.js 22.15+ and npm, preview the daily report in a fresh directory." :
     "Use a fresh directory and a trusted checkout with Node.js 22.15+ and the selected CLI installed. Review the commands, install locally, then start a new session.";
-  $("request").textContent=tool==="Cursor" ? "List the available Slingrun workflows and explain what each one does." :
+  if(tool==="Claude Code") $("instructions").textContent="Install the read-only planner from a trusted checkout with Claude Code. Start a new session to preview schedules and inspect public recipes. Deploy and share separately.";
+  $("request").textContent=tool==="Claude Code" ? "Use Slingrun to forecast 0 9 * * * in UTC." :
+    tool==="Cursor" ? "List the available Slingrun workflows and explain what each one does." :
     tool==="Antigravity" ? "How many checks would an hourly website monitor run in 30 days?" :
     "Adapt this script to run every weekday at 9 AM UTC with Slingrun. Show me a dry run and ask before deploying.";
   $("copied").textContent="";
