@@ -1,5 +1,6 @@
 {
   "name": "slingrun",
+  "icon": "./.claude-plugin/icon.png",
   "version": "1.1.0",
   "description": "Preview UTC cron schedules, count runs over 30 days and explore public Slingrun workflow templates. Read-only planning requires no account.",
   "author": { "name": "Slingrun", "email": "hello@slingrun.com" },

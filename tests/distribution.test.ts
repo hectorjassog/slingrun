@@ -45,7 +45,8 @@ test("both catalogs resolve a self-contained skill outside the checkout", (t) =>
       assert.match(skill, /^---\nname: slingrun\ndescription: .+\n---/);
       assert.doesNotMatch(skill, /slingrun (deploy|share|test|init)|npx /i);
       assert.match(docs, /https:\/\/slingrun.com\/privacy/);
-      const icon = readFileSync(join(installed, ".claude-plugin/icon.png"));
+      assert.equal(manifest.icon, "./.claude-plugin/icon.png");
+      const icon = readFileSync(join(installed, manifest.icon));
       assert.equal(icon.readUInt32BE(16), icon.readUInt32BE(20));
       assert.ok(icon.readUInt32BE(16) >= 512 && icon.readUInt32BE(16) <= 2048 && icon.length < 2_000_000);
       continue;
