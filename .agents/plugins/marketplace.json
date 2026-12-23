@@ -2,7 +2,7 @@
   "name": "slingrun-local",
   "plugins": [{
     "name": "slingrun",
-    "source": { "source": "local", "path": "./plugins/slingrun" },
+    "source": { "source": "local", "path": "./plugins/slingrun-codex" },
     "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
     "category": "Productivity"
   }]

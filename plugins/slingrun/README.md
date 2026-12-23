@@ -1,15 +1,29 @@
-# Slingrun
+# Slingrun for Claude
 
-Turn a TypeScript script into a scheduled workflow or a link a client can configure. The Slingrun skill guides your assistant through reviewing the script, choosing editable inputs, previewing a run, estimating costs and asking for approval before deployment.
+Preview a schedule before committing to it. Compare public workflow examples, see their inputs and forecast how often they would run. Version 1.1.0 replaces the previous CLI guidance with three read-only planning tools.
 
-Try “Keep this script running every weekday after I close my laptop” or “Turn this script into a shareable link for a client.”
+## Try it in Claude
 
-## Getting started
+Enable Slingrun and allow the planner connection when prompted. All examples work in a blank conversation without a Slingrun account, API key, project files or local software installation.
 
-Open the project containing your script. Use an existing Slingrun CLI with Node.js 22.15 or later. Sign in privately for Cloud operations. The skill contains instructions only and grants no account access. If the CLI is unavailable, your assistant can prepare the workflow and show you the commands to run.
+| Ask Claude | Expected result |
+| --- | --- |
+| List the public Slingrun recipes and their default schedules. | Five recipes including `uptime-alert`, with UTC schedules. |
+| Inspect the Slingrun uptime-alert recipe. What inputs and frequency does it use? | Example inputs and a five-minute schedule, equivalent to 8,640 planned runs in 30 days. |
+| Use Slingrun to forecast 0 9 * * * in UTC. | Five upcoming times at 09:00 UTC and 30 runs in 30 days. |
 
-With your approval, deployment sends workflow source and settings to [Slingrun Cloud](https://slingrun.com). Cloud retains deployed workflows and state while your account is active and records execution logs and results. Review any external services your workflow contacts before preview or deployment.
+## Reviewer checks
 
-Review code before running it. Previews can make live public reads. Sharing exposes the workflow source to anyone with the link, so remove credentials and use synthetic examples. Recipients activate their own copies. Each owner can verify runs, change settings and pause their schedule in the [dashboard](https://slingrun.com/app).
+The public catalog supplies the sample data. In a fresh session check that only `list_recipes`, `inspect_recipe` and `preview_schedule` appear under the planner. Run the three prompts above. An invalid minute such as `70 * * * *` should prompt correction. Asking to deploy a workflow or publish a client link should produce an explanation of the boundary. No workflow, page fetch or public link is created.
 
-[Support](https://github.com/hectorjassog/slingrun/issues) · [Privacy](https://slingrun.com/privacy) · [Terms](https://slingrun.com/terms)
+## Data and permissions
+
+The plugin connects to Slingrun’s Streamable HTTP endpoint at `https://slingrun.com/mcp`. Tool arguments are empty, a public catalog identifier or a numeric UTC cron expression. The planner processes them to return results to Claude without saving them to an account or workflow. Technical request data may be processed for security and rate limiting. Never provide secrets, scripts, private URLs or personal data.
+
+The planner cannot access an account, read local files, run code, fetch a monitoring target, deploy or share. Only consider monitoring public pages you are authorized to read. Deployment is a separate choice in Slingrun. Check destinations, frequency and costs first. Sharing is a separate publication decision. Anyone with a link can read the source, defaults and any sample. Remove private information before sharing.
+
+## Troubleshooting
+
+If tools are missing, check that Slingrun is enabled and the planner connection is allowed, then start a new session. For an unknown template, list the catalog again. Use five numeric UTC fields for forecasts. If rate limited, retry after one minute. Disable the plugin to disconnect.
+
+[Support](https://github.com/hectorjassog/slingrun/issues) · [Security](mailto:hello@slingrun.com) · [Privacy](https://slingrun.com/privacy) · [Terms](https://slingrun.com/terms)

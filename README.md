@@ -119,7 +119,7 @@ Start a fresh session and try “Keep this script running after I close my lapto
 
 ## Use with Claude Code
 
-From the same built checkout, install for your user account.
+From a trusted checkout of main, install the [read-only planner](./plugins/slingrun/README.md). No Slingrun account or local build is required.
 
 ```sh
 claude plugin marketplace add "$PWD"
@@ -127,11 +127,9 @@ claude plugin install slingrun@slingrun-local
 claude plugin details slingrun@slingrun-local
 ```
 
-Restart and try “Turn this script into a shareable link for a client.” To uninstall, run `claude plugin uninstall slingrun@slingrun-local`, then `claude plugin marketplace remove slingrun-local`.
+Start a new session and ask “Use Slingrun to forecast 0 9 * * * in UTC.” The planner sends only public recipe identifiers or numeric UTC schedules to `https://slingrun.com/mcp`. Deployment and public sharing remain separate user actions. To uninstall, run `claude plugin uninstall slingrun@slingrun-local`, then `claude plugin marketplace remove slingrun-local`.
 
-Both plugins use [the repository skill](./SKILL.md). For a project-only fallback, copy that file into `.agents/skills/slingrun` or `.claude/skills/slingrun` in the target project if absent. Remove that copy to undo. Give the assistant the built checkout path or [connect Management MCP](#management-mcp). Neither plugin grants account access. To update, uninstall and reinstall from the updated checkout.
-
-Checked 2026-12-20 against the [Codex plugin guide](https://developers.openai.com/plugins/build/plugins), [Claude Code manifest reference](https://code.claude.com/docs/en/plugins-reference) and [marketplace guide](https://code.claude.com/docs/en/plugins/create-marketplace). Run `bash scripts/test-plugins.sh` with Codex 0.177.4 and Claude Code 2.1.283 to repeat the clean-profile checks. The catalogs are local. After editing the root skill, run `cp SKILL.md plugins/slingrun/skills/slingrun/SKILL.md` to refresh both packages.
+The [standalone CLI skill](./SKILL.md) is also available independently. Codex uses its copy under `plugins/slingrun-codex`. Claude uses a separate planning skill. Run `bash scripts/test-plugins.sh` to validate and load both packages in clean profiles outside the checkout.
 
 ## Management MCP
 

@@ -27,22 +27,35 @@ test("both catalogs resolve a self-contained skill outside the checkout", (t) =>
     const [entry] = catalog.plugins;
     assert.equal(entry.name, "slingrun");
     const path = catalog === codex ? entry.source.path : entry.source;
-    assert.equal(path, "./plugins/slingrun");
+    assert.equal(path, catalog === codex ? "./plugins/slingrun-codex" : "./plugins/slingrun");
     const installed = join(dir, catalog === codex ? "codex" : "claude");
     cpSync(path, installed, { recursive: true });
+    const skill = readFileSync(join(installed, "skills/slingrun/SKILL.md"), "utf8");
+    if (catalog === claude) {
+      const manifest = json(join(installed, ".claude-plugin/plugin.json"));
+      assert.equal(manifest.version, "1.1.0");
+      assert.equal(manifest.name, entry.name);
+      assert.deepEqual(json(join(installed, ".mcp.json")), {
+        mcpServers: { planner: { type: "http", url: "https://slingrun.com/mcp" } },
+      });
+      const docs = readFileSync(join(installed, "README.md"), "utf8");
+      for (const tool of ["list_recipes", "inspect_recipe", "preview_schedule"]) {
+        assert.ok(skill.includes(tool) && docs.includes(tool));
+      }
+      assert.match(skill, /^---\nname: slingrun\ndescription: .+\n---/);
+      assert.doesNotMatch(skill, /slingrun (deploy|share|test|init)|npx /i);
+      assert.match(docs, /https:\/\/slingrun.com\/privacy/);
+      const icon = readFileSync(join(installed, ".claude-plugin/icon.png"));
+      assert.equal(icon.readUInt32BE(16), icon.readUInt32BE(20));
+      assert.ok(icon.readUInt32BE(16) >= 512 && icon.readUInt32BE(16) <= 2048 && icon.length < 2_000_000);
+      continue;
+    }
     const { $schema, ...portable } = json(join(installed, "plugin.json"));
     assert.equal($schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
-    const { keywords, ...manifest } = json(join(installed, ".claude-plugin/plugin.json"));
-    assert.deepEqual({ ...portable, author: { name: "Slingrun" } }, manifest);
-    assert.ok(keywords.includes("cron") && keywords.includes("webhooks"));
-    const icon = readFileSync(join(installed, ".claude-plugin/icon.png"));
-    assert.equal(icon.readUInt32BE(16), icon.readUInt32BE(20));
-    assert.ok(icon.readUInt32BE(16) >= 512 && icon.readUInt32BE(16) <= 2048 && icon.length < 2_000_000);
     assert.deepEqual(Object.keys(portable).sort(), ["description", "name", "version"]);
     assert.equal(portable.name, entry.name);
     assert.match(portable.version, /^\d+\.\d+\.\d+$/);
     assert.ok(portable.description);
-    const skill = readFileSync(join(installed, "skills/slingrun/SKILL.md"), "utf8");
     assert.equal(skill, readFileSync("SKILL.md", "utf8"));
     assert.match(skill, /^---\nname: slingrun\ndescription: .+\n---/);
     assert.match(skill, /close my laptop/);

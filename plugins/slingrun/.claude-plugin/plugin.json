@@ -1,17 +1,9 @@
 {
   "name": "slingrun",
-  "author": {
-    "name": "Slingrun"
-  },
-  "version": "1.0.1",
-  "description": "Schedule a TypeScript script as a cloud cron job, run it from a webhook, or share a link clients can configure. Preview a run before deploying with Slingrun.",
-  "keywords": [
-    "typescript",
-    "cron",
-    "scheduled jobs",
-    "webhooks",
-    "workflow automation",
-    "website monitoring",
-    "client handoff"
-  ]
+  "version": "1.1.0",
+  "description": "Preview UTC cron schedules, count runs over 30 days and explore public Slingrun workflow templates. Read-only planning requires no account.",
+  "author": { "name": "Slingrun", "email": "hello@slingrun.com" },
+  "homepage": "https://slingrun.com",
+  "repository": "https://github.com/hectorjassog/slingrun",
+  "keywords": ["cron", "scheduling", "workflow planning", "monitoring"]
 }
