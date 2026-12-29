@@ -1,8 +1,8 @@
 {
   "name": "slingrun",
   "icon": "./.claude-plugin/icon.png",
-  "version": "1.2.0",
-  "description": "Plan plain TypeScript workflows and preview UTC schedules with read-only tools. Get started with the free local n8n and Make audit for outcome verification and recovery decisions.",
+  "version": "1.2.1",
+  "description": "Forecast UTC cron schedules, compare public workflow recipes and review expected versus observed outcomes from sanitized examples in chat. Read-only planning for TypeScript, n8n and Make.",
   "author": {
     "name": "Slingrun",
     "email": "hello@slingrun.com"
@@ -18,5 +18,6 @@
     "Make",
     "outcome verification",
     "recovery"
-  ]
+  ],
+  "privacyPolicyUrl": "https://slingrun.com/privacy"
 }

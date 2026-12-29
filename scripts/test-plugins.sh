@@ -22,7 +22,7 @@ host claude plugin validate --strict "$root"
 host claude plugin validate --strict "$root/plugins/slingrun"
 host claude plugin marketplace add "$root"
 host claude plugin install "$plugin"
-installed="$profile/.claude/plugins/cache/slingrun-local/slingrun/1.2.0"
+installed="$profile/.claude/plugins/cache/slingrun-local/slingrun/1.2.1"
 for file in .mcp.json .claude-plugin/plugin.json .claude-plugin/icon.png skills/slingrun/SKILL.md; do
   cmp "$installed/$file" "$root/plugins/slingrun/$file"
 done

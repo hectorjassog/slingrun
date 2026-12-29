@@ -33,7 +33,8 @@ test("both catalogs resolve a self-contained skill outside the checkout", (t) =>
     const skill = readFileSync(join(installed, "skills/slingrun/SKILL.md"), "utf8");
     if (catalog === claude) {
       const manifest = json(join(installed, ".claude-plugin/plugin.json"));
-      assert.equal(manifest.version, "1.2.0");
+      assert.equal(manifest.version, "1.2.1");
+      assert.equal(manifest.privacyPolicyUrl, "https://slingrun.com/privacy");
       assert.equal(manifest.name, entry.name);
       assert.deepEqual(json(join(installed, ".mcp.json")), {
         mcpServers: { planner: { type: "http", url: "https://slingrun.com/mcp" } },
@@ -44,6 +45,11 @@ test("both catalogs resolve a self-contained skill outside the checkout", (t) =>
       }
       assert.match(skill, /^---\nname: slingrun\ndescription: .+\n---/);
       assert.doesNotMatch(skill, /slingrun (deploy|share|test|init)|npx /i);
+      assert.doesNotMatch(skill + docs, /releases\/|audit\.mjs|MONITOR\.md|oauth|download/i);
+      assert.match(skill, /Do not call any tool for this comparison/);
+      assert.match(skill, /inconclusive/);
+      assert.match(skill, /fresh destination observation/);
+      assert.match(skill, /Label synthetic examples/);
       assert.match(docs, /https:\/\/slingrun.com\/privacy/);
       assert.equal(manifest.icon, "./.claude-plugin/icon.png");
       const icon = readFileSync(join(installed, manifest.icon));
@@ -464,12 +470,13 @@ test("starter drafts use fixed templates, validated inputs and anonymous counter
   assert.deepEqual(metrics(dir).onboardingTotals, { preview: 1 });
 });
 
-test("every distribution points to the same audit and supports a plain workflow", () => {
+test("all skills cover safe recovery and only non-Claude packages link to the audit", () => {
   for (const dir of ["plugins/slingrun", "plugins/slingrun-codex", "integrations/openai", "integrations/antigravity"]) {
-    const manifest = json(join(dir, dir === "plugins/slingrun" ? ".claude-plugin/plugin.json" : "plugin.json"));
     const skill = readFileSync(join(dir, "skills/slingrun/SKILL.md"), "utf8");
-    assert.equal(manifest.version, "1.2.0");
-    assert.match(skill, /releases\/tag\/plugins-v1\.2\.0/);
+    if (dir !== "plugins/slingrun") {
+      assert.equal(json(join(dir, "plugin.json")).version, "1.2.0");
+      assert.match(skill, /releases\/tag\/plugins-v1\.2\.0/);
+    }
     assert.match(skill, /plain TypeScript workflow/);
     assert.match(skill, /Never replay an uncertain write/);
   }

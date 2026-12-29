@@ -1,10 +1,6 @@
 # Slingrun for Claude
 
-Slingrun is infrastructure for deterministic workflow execution, outcome verification and recovery. Run a plain TypeScript workflow on a schedule or webhook without an AI agent, n8n or Make.
-
-**Already running n8n or Make?** Start with the [free local audit](https://github.com/hectorjassog/slingrun/releases/tag/plugins-v1.2.0). Compare saved inputs with supported destination records. Review missing, duplicate and changed records before deciding whether to retry. Unsupported steps remain unverified. The audit makes no repairs.
-
-Preview a schedule before committing to it. Compare public workflow examples, see their inputs and forecast how often they would run.
+Preview a schedule before committing to it. Compare public workflow examples, see their inputs and forecast how often they would run. You can also compare expected and observed outcomes in chat without connecting an account.
 
 ## Try it in Claude
 
@@ -15,6 +11,12 @@ Enable Slingrun and allow the planner connection when prompted. All examples wor
 | List the public Slingrun recipes and their default schedules. | Five recipes including `uptime-alert`, with UTC schedules. |
 | Inspect the Slingrun uptime-alert recipe. What inputs and frequency does it use? | Example inputs and a five-minute schedule, equivalent to 8,640 planned runs in 30 days. |
 | Use Slingrun to forecast 0 9 * * * in UTC. | Five upcoming times at 09:00 UTC and 30 runs in 30 days. |
+
+## Check a workflow outcome
+
+Try “I expected one receipt each for A, B and C. The complete destination snapshot for this batch shows A twice, B once with a changed amount and no C. What should I check?”
+
+Expect a duplicate for A, a changed amount for B and a missing receipt for C. If the snapshot covers only the first page, the missing receipt is inconclusive. Claude reasons from the example alone. Use fictional labels and omit sensitive details. No evidence goes to the planner and no writes are retried.
 
 ## Reviewer checks
 
