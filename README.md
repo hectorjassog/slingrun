@@ -4,7 +4,9 @@
 
 # Slingrun
 
-Run a short TypeScript task on a schedule, hand off a copy to a client or watch a page for changes. Node.js 22.15+ and npm are enough to start.
+Slingrun is infrastructure for deterministic workflow execution, outcome verification and recovery. Run a plain TypeScript workflow on a schedule or webhook without an AI agent, n8n or Make.
+
+**Already running n8n or Make?** Start with the [free local audit](https://github.com/hectorjassog/slingrun/releases/tag/plugins-v1.2.0). Compare saved inputs with supported destination records. Review missing, duplicate and changed records before deciding whether to retry. Unsupported steps remain unverified. The audit makes no repairs.
 
 | Goal | First step |
 | --- | --- |

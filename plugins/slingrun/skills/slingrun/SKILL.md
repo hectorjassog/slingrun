@@ -1,7 +1,15 @@
 ---
 name: slingrun
-description: Use when someone asks Slingrun to forecast a UTC cron schedule, count expected runs or explore public workflow recipes. Read-only planning only.
+description: Use Slingrun for deterministic TypeScript workflows, UTC schedules, free local n8n or Make audit guidance, outcome verification and recovery planning. Public tools are read-only.
 ---
+
+## Choose a starting point
+
+- For an existing n8n or Make workflow, offer the [free local audit](https://github.com/hectorjassog/slingrun/releases/tag/plugins-v1.2.0). Explain how to verify the archive checksum, extract it, open sample-report.html offline or run `node audit.mjs` with Node 24 and select **Try sample data**. No account is needed for the sample. For real checks use MONITOR.md, authorized read access, retained history and the intended client destination. Make requires OAuth setup. Keep credentials and evidence local. Never send private data to the planner.
+- For a new automation, offer a plain TypeScript workflow on a schedule or webhook. Slingrun runs the defined steps without an AI agent, n8n or Make. Explain that external results can vary. The runtime and local audit are separate from public planning.
+- For recovery, compare the intended result with current destination state before any retry. A missing read or an unsupported step is inconclusive. A duplicate or mismatch needs review. Never replay an uncertain write automatically. The audit is read-only and cannot repair records.
+
+## Read-only planning
 
 Use the Slingrun planner only for the requested planning task. If the time zone or cadence is ambiguous, clarify it first. Explain that the forecast uses UTC and does not adjust for daylight saving time.
 

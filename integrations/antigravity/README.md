@@ -1,5 +1,9 @@
 # Slingrun for Antigravity
 
+Slingrun is infrastructure for deterministic workflow execution, outcome verification and recovery. Run a plain TypeScript workflow on a schedule or webhook without an AI agent, n8n or Make.
+
+**Already running n8n or Make?** Start with the [free local audit](https://github.com/hectorjassog/slingrun/releases/tag/plugins-v1.2.0). Compare saved inputs with supported destination records. Review missing, duplicate and changed records before deciding whether to retry. Unsupported steps remain unverified. The audit makes no repairs.
+
 Plan recurring TypeScript jobs, prepare a client handoff and forecast website checks. The included skill guides the work. Three public MCP tools read templates and calculate UTC run times without an account.
 
 ## Install from source

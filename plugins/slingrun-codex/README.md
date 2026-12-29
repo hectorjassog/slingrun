@@ -1,5 +1,9 @@
 # Slingrun
 
+Slingrun is infrastructure for deterministic workflow execution, outcome verification and recovery. Run a plain TypeScript workflow on a schedule or webhook without an AI agent, n8n or Make.
+
+**Already running n8n or Make?** Start with the [free local audit](https://github.com/hectorjassog/slingrun/releases/tag/plugins-v1.2.0). Compare saved inputs with supported destination records. Review missing, duplicate and changed records before deciding whether to retry. Unsupported steps remain unverified. The audit makes no repairs.
+
 Turn a TypeScript script into a scheduled workflow or a link a client can configure. The Slingrun skill guides your assistant through reviewing the script, choosing editable inputs, previewing a run, estimating costs and asking for approval before deployment.
 
 Try “Keep this script running every weekday after I close my laptop” or “Turn this script into a shareable link for a client.”

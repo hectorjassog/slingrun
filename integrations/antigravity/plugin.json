@@ -1,17 +1,29 @@
 {
   "name": "slingrun",
   "displayName": "Slingrun",
-  "description": "Plan TypeScript cron jobs that run with your laptop closed, prepare shareable client workflows and preview schedules for website change alerts.",
-  "version": "1.0.0",
+  "description": "Run plain TypeScript workflows on schedules or webhooks with the Slingrun CLI. Get started with the free local n8n and Make audit for outcome verification and recovery decisions.",
+  "version": "1.2.0",
   "logo": "assets/icon.png",
-  "author": { "name": "Slingrun", "url": "https://slingrun.com" },
+  "author": {
+    "name": "Slingrun",
+    "url": "https://slingrun.com"
+  },
   "homepage": "https://slingrun.com/guides",
   "repository": "https://github.com/hectorjassog/slingrun",
   "license": "FSL-1.1-ALv2",
-  "keywords": ["typescript", "cron", "workflow automation", "client handoff", "website monitoring", "slack", "discord"],
+  "keywords": [
+    "TypeScript",
+    "deterministic execution",
+    "cron",
+    "webhooks",
+    "n8n",
+    "Make",
+    "outcome verification",
+    "recovery"
+  ],
   "suggestedPrompts": [
-    "Keep this TypeScript report running at 9 AM UTC on weekdays after I close my laptop.",
-    "Turn this script into a shareable link for a client. Show me what would be public first.",
-    "Plan an hourly website change alert for Slack and estimate the monthly checks."
+    "How do I try the free n8n or Make audit with sample data?",
+    "Plan a plain TypeScript report for 09:00 UTC every weekday.",
+    "How do I check a missing CRM contact before retrying?"
   ]
 }

@@ -33,7 +33,7 @@ test("both catalogs resolve a self-contained skill outside the checkout", (t) =>
     const skill = readFileSync(join(installed, "skills/slingrun/SKILL.md"), "utf8");
     if (catalog === claude) {
       const manifest = json(join(installed, ".claude-plugin/plugin.json"));
-      assert.equal(manifest.version, "1.1.0");
+      assert.equal(manifest.version, "1.2.0");
       assert.equal(manifest.name, entry.name);
       assert.deepEqual(json(join(installed, ".mcp.json")), {
         mcpServers: { planner: { type: "http", url: "https://slingrun.com/mcp" } },
@@ -462,4 +462,15 @@ test("starter drafts use fixed templates, validated inputs and anonymous counter
   assert.equal((await submit({stage: "signup"}, "event")).status, 400);
   assert.equal((await submit({stage: "preview"}, "event")).status, 200);
   assert.deepEqual(metrics(dir).onboardingTotals, { preview: 1 });
+});
+
+test("every distribution points to the same audit and supports a plain workflow", () => {
+  for (const dir of ["plugins/slingrun", "plugins/slingrun-codex", "integrations/openai", "integrations/antigravity"]) {
+    const manifest = json(join(dir, dir === "plugins/slingrun" ? ".claude-plugin/plugin.json" : "plugin.json"));
+    const skill = readFileSync(join(dir, "skills/slingrun/SKILL.md"), "utf8");
+    assert.equal(manifest.version, "1.2.0");
+    assert.match(skill, /releases\/tag\/plugins-v1\.2\.0/);
+    assert.match(skill, /plain TypeScript workflow/);
+    assert.match(skill, /Never replay an uncertain write/);
+  }
 });

@@ -1,6 +1,6 @@
 {
   "name": "slingrun-local",
-  "description": "Slingrun workflow scheduling and sharing",
+  "description": "Slingrun deterministic workflows, outcome verification and recovery planning",
   "owner": { "name": "Slingrun" },
   "plugins": [{ "name": "slingrun", "source": "./plugins/slingrun" }]
 }

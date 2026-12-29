@@ -1,6 +1,10 @@
 # Slingrun for Claude
 
-Preview a schedule before committing to it. Compare public workflow examples, see their inputs and forecast how often they would run. Version 1.1.0 replaces the previous CLI guidance with three read-only planning tools.
+Slingrun is infrastructure for deterministic workflow execution, outcome verification and recovery. Run a plain TypeScript workflow on a schedule or webhook without an AI agent, n8n or Make.
+
+**Already running n8n or Make?** Start with the [free local audit](https://github.com/hectorjassog/slingrun/releases/tag/plugins-v1.2.0). Compare saved inputs with supported destination records. Review missing, duplicate and changed records before deciding whether to retry. Unsupported steps remain unverified. The audit makes no repairs.
+
+Preview a schedule before committing to it. Compare public workflow examples, see their inputs and forecast how often they would run.
 
 ## Try it in Claude
 
